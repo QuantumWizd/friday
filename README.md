@@ -1,0 +1,2 @@
+# friday
+ai assisstant
