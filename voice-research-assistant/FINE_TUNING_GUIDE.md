@@ -1,23 +1,22 @@
 # Voice Research Assistant - Fine-Tuning Guide
 
-Complete guide to collecting training data, fine-tuning your own LLM, and deploying it for the Voice Research Assistant.
+Complete guide to collecting training data, fine-tuning your own LLM, and deploying it with Ollama.
 
 ## Table of Contents
 
 1. [Overview](#overview)
 2. [Prerequisites](#prerequisites)
-3. [Phase 1: Data Collection (3-6 months)](#phase-1-data-collection)
+3. [Phase 1: Data Collection](#phase-1-data-collection)
 4. [Phase 2: Export and Prepare Data](#phase-2-export-and-prepare-data)
 5. [Phase 3: Fine-Tuning](#phase-3-fine-tuning)
-6. [Phase 4: Deployment](#phase-4-deployment)
-7. [API Integration Options](#api-integration-options)
-8. [Monitoring and Iteration](#monitoring-and-iteration)
+6. [Phase 4: Deployment with Ollama](#phase-4-deployment-with-ollama)
+7. [Monitoring and Iteration](#monitoring-and-iteration)
 
 ---
 
 ## Overview
 
-This project implements automatic training data collection for fine-tuning your own LLM. Every LLM interaction is logged to the database when `LLM_ENABLE_LOGGING=true`, creating a high-quality dataset over time.
+This project automatically collects training data from your Ollama LLM interactions. After collecting enough examples, you can fine-tune a custom model optimized for your specific research tasks.
 
 ### The Three LLM Tasks
 
@@ -27,11 +26,20 @@ This project implements automatic training data collection for fine-tuning your 
 
 ### Why Fine-Tune?
 
-- **Cost Savings**: $0.001/query vs $0.01-0.05/query for API calls
-- **Customization**: Optimized for your specific use case
-- **Privacy**: Run locally, no data sent to third parties
-- **Speed**: Faster inference with local models
-- **Independence**: No API rate limits or outages
+- **Better Quality**: Model learns your specific use case patterns
+- **Faster Inference**: Optimized model can be smaller and faster
+- **Customization**: Tailored to your research domain
+- **Consistency**: More predictable outputs
+
+### Training Data Collection Flow
+
+```
+Your Usage → Ollama (mistral:7b) → Response → Logged to PostgreSQL
+                                                     ↓
+                                              training_data table
+                                                     ↓
+                                              Export → Fine-tune → Deploy
+```
 
 ---
 
@@ -40,16 +48,19 @@ This project implements automatic training data collection for fine-tuning your 
 ### Hardware Requirements
 
 **Minimum (for QLoRA fine-tuning):**
+
 - GPU: NVIDIA RTX 3090 (24GB VRAM) or better
 - RAM: 32GB system memory
 - Storage: 100GB free space
 
 **Recommended:**
+
 - GPU: NVIDIA A100 (40GB/80GB) or RTX 4090
 - RAM: 64GB system memory
 - Storage: 500GB NVMe SSD
 
 **Cloud Options:**
+
 - RunPod: $0.34-0.79/hour (RTX 4090/A100)
 - Lambda Labs: $1.10/hour (A100)
 - Vast.ai: $0.30-1.00/hour (varies)
@@ -77,45 +88,22 @@ pip install wandb
 
 ## Phase 1: Data Collection
 
-### Step 1: Configure Data Logging
+### Step 1: Ensure Logging is Enabled
 
-Edit your `.env` file:
-
-```bash
-# Enable training data collection
-LLM_ENABLE_LOGGING=true
-
-# Choose your LLM provider
-LLM_PROVIDER=openai  # or "ollama" for local
-LLM_API_KEY=your-openai-api-key
-LLM_MODEL=gpt-4-turbo-preview
-
-# Or use Ollama for local LLM
-# LLM_PROVIDER=ollama
-# OLLAMA_BASE_URL=http://localhost:11434
-# LLM_MODEL=mistral:7b
-```
-
-### Step 2: Run the Database Migration
+Your `.env` should have:
 
 ```bash
-# Apply the training data migration
-make migrate-up
-
-# Verify the tables were created
-psql $DATABASE_URL -c "\dt training_data*"
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+LLM_MODEL=mistral:7b
+LLM_ENABLE_LOGGING=true  # This is critical!
 ```
 
-You should see:
-- `training_data` - Main training data table
-- `training_data_feedback` - User feedback table
-
-### Step 3: Start Using the Application
+### Step 2: Use the Application
 
 Every time you use the research endpoint, data is automatically logged:
 
 ```bash
-# Example research query
 curl -X POST http://localhost:8080/v1/research \
   -H "Content-Type: application/json" \
   -d '{
@@ -129,7 +117,7 @@ This creates 3 training records:
 2. Summarization (content → summary)
 3. Draft proposal (summary → structured note)
 
-### Step 4: Monitor Data Collection
+### Step 3: Monitor Data Collection
 
 Check your training data stats:
 
@@ -138,6 +126,7 @@ curl http://localhost:8080/v1/training-data/stats
 ```
 
 Example response:
+
 ```json
 {
   "total_records": 1247,
@@ -150,12 +139,12 @@ Example response:
   "rated_records": 89,
   "average_rating": 4.2,
   "by_model": {
-    "gpt-4-turbo-preview": 1247
+    "mistral:7b": 1247
   }
 }
 ```
 
-### Step 5: Review and Rate Training Data
+### Step 4: Review and Rate Training Data
 
 View collected data:
 
@@ -165,9 +154,6 @@ curl "http://localhost:8080/v1/training-data?limit=100&offset=0"
 
 # Get only search query generation examples
 curl "http://localhost:8080/v1/training-data?task_type=search_query_generation&limit=50"
-
-# Get validated examples only
-curl "http://localhost:8080/v1/training-data?validated=true"
 ```
 
 Rate examples (1-5 stars):
@@ -181,21 +167,18 @@ curl -X POST http://localhost:8080/v1/training-data/{id}/rate \
   }'
 ```
 
-### Data Quality Best Practices
+### Data Quality Targets
 
-**Target Metrics for Fine-Tuning:**
-
-| Task Type | Minimum Examples | Recommended | Excellent |
-|-----------|-----------------|-------------|-----------|
+| Task Type | Minimum | Recommended | Excellent |
+|-----------|---------|-------------|-----------|
 | Search Query Generation | 500 | 2,000 | 5,000+ |
 | Summarization | 500 | 2,000 | 5,000+ |
 | Draft Proposal | 500 | 2,000 | 5,000+ |
 
-**Quality over Quantity:**
+**Quality Guidelines:**
 - Aim for 80%+ examples rated 4-5 stars
 - Remove or fix examples rated 1-2 stars
 - Validate at least 20% of your dataset manually
-- Fix obvious errors in outputs
 
 ---
 
@@ -203,15 +186,13 @@ curl -X POST http://localhost:8080/v1/training-data/{id}/rate \
 
 ### Step 1: Export Training Data
 
-Export all training data to JSON:
-
 ```bash
 # Export all tasks in Alpaca format
 go run cmd/export-training-data/main.go \
   --format alpaca \
   --output ./training-data
 
-# Export only validated data
+# Export only validated data (recommended for fine-tuning)
 go run cmd/export-training-data/main.go \
   --format alpaca \
   --output ./training-data \
@@ -225,6 +206,7 @@ go run cmd/export-training-data/main.go \
 ```
 
 This creates files like:
+
 ```
 training-data/
 ├── search_query_generation_alpaca.json
@@ -252,6 +234,7 @@ python prepare_dataset.py \
 ```
 
 This creates:
+
 ```
 prepared-data/
 ├── train_alpaca.jsonl  # 90% of data
@@ -270,11 +253,12 @@ wc -l prepared-data/val_alpaca.jsonl
 ```
 
 Example Alpaca format:
+
 ```json
 {
-  "instruction": "Convert the following conversational query into an optimized search query for web search engines. The output should be concise, use relevant keywords, and be optimized for finding accurate information.",
+  "instruction": "Convert the following conversational query into an optimized search query for web search engines.",
   "input": "What's happening with SpaceX lately?",
-  "output": "SpaceX launches 2026 developments news"
+  "output": "SpaceX launches developments news"
 }
 ```
 
@@ -282,7 +266,7 @@ Example Alpaca format:
 
 ## Phase 3: Fine-Tuning
 
-### Option A: Using Axolotl (Recommended)
+### Using Axolotl (Recommended)
 
 Axolotl is a user-friendly fine-tuning framework with great defaults.
 
@@ -299,17 +283,17 @@ pip install -e '.[deepspeed,flash-attn]'
 
 #### 2. Configure Fine-Tuning
 
-The configuration is already set up in `finetuning/axolotl_config_mistral.yml`. Key settings:
+The configuration is in `finetuning/axolotl_config_mistral.yml`:
 
 ```yaml
-base_model: mistralai/Mistral-7B-v0.1  # Base model to fine-tune
-adapter: qlora                          # Use QLoRA for efficiency
-lora_r: 32                              # LoRA rank
-lora_alpha: 16                          # LoRA alpha
-sequence_len: 2048                      # Context length
-micro_batch_size: 2                     # Batch size (adjust for GPU)
-num_epochs: 3                           # Training epochs
-learning_rate: 0.0002                   # Learning rate
+base_model: mistralai/Mistral-7B-v0.1
+adapter: qlora
+lora_r: 32
+lora_alpha: 16
+sequence_len: 2048
+micro_batch_size: 2
+num_epochs: 3
+learning_rate: 0.0002
 ```
 
 **Adjust for your GPU:**
@@ -326,7 +310,7 @@ learning_rate: 0.0002                   # Learning rate
 ```bash
 cd finetuning
 
-# Simple way: use the training script
+# Use the training script
 chmod +x train.sh
 ./train.sh
 
@@ -343,26 +327,10 @@ accelerate launch -m axolotl.cli.train axolotl_config_mistral.yml
 | 10,000 examples | RTX 4090 | 8-12 hours |
 | 5,000 examples | A100 | 2-3 hours |
 
-#### 4. Monitor Training
-
-If using Weights & Biases (wandb):
-
-```bash
-# Login to W&B
-wandb login
-
-# Training metrics will be logged automatically
-# View at: https://wandb.ai/your-username/voice-research-assistant
-```
-
-Look for:
-- **Training loss**: Should decrease steadily
-- **Validation loss**: Should decrease without overfitting
-- **Learning rate**: Follows cosine schedule
-
-#### 5. Training Complete
+#### 4. Training Complete
 
 Your fine-tuned model is saved to:
+
 ```
 finetuning/output/mistral-voice-research/
 ├── adapter_config.json
@@ -372,80 +340,11 @@ finetuning/output/mistral-voice-research/
 └── tokenizer.json
 ```
 
-### Option B: Using Hugging Face Transformers
-
-For more control, use the Transformers library directly:
-
-```python
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    TrainingArguments,
-    Trainer,
-)
-from peft import LoraConfig, get_peft_model
-from datasets import load_dataset
-
-# Load base model
-model = AutoModelForCausalLM.from_pretrained(
-    "mistralai/Mistral-7B-v0.1",
-    load_in_4bit=True,
-    device_map="auto",
-)
-
-tokenizer = AutoTokenizer.from_pretrained("mistralai/Mistral-7B-v0.1")
-
-# Configure LoRA
-lora_config = LoraConfig(
-    r=32,
-    lora_alpha=16,
-    target_modules=["q_proj", "v_proj"],
-    lora_dropout=0.05,
-    bias="none",
-    task_type="CAUSAL_LM",
-)
-
-model = get_peft_model(model, lora_config)
-
-# Load dataset
-dataset = load_dataset("json", data_files={
-    "train": "prepared-data/train_alpaca.jsonl",
-    "validation": "prepared-data/val_alpaca.jsonl",
-})
-
-# Training arguments
-training_args = TrainingArguments(
-    output_dir="./output/mistral-voice-research",
-    num_train_epochs=3,
-    per_device_train_batch_size=2,
-    gradient_accumulation_steps=4,
-    learning_rate=2e-4,
-    logging_steps=10,
-    save_steps=100,
-    evaluation_strategy="steps",
-    eval_steps=100,
-)
-
-# Train
-trainer = Trainer(
-    model=model,
-    args=training_args,
-    train_dataset=dataset["train"],
-    eval_dataset=dataset["validation"],
-)
-
-trainer.train()
-```
-
 ---
 
-## Phase 4: Deployment
+## Phase 4: Deployment with Ollama
 
-### Option A: Deploy with Ollama (Recommended for Production)
-
-Ollama is the easiest way to run fine-tuned models locally.
-
-#### 1. Convert Model to GGUF Format
+### Step 1: Convert Model to GGUF Format
 
 ```bash
 # Install llama.cpp converter
@@ -460,10 +359,9 @@ python convert.py \
   --outfile voice-research-mistral-7b.gguf
 ```
 
-#### 2. Create Ollama Modelfile
+### Step 2: Create Ollama Modelfile
 
 ```bash
-# Create Modelfile
 cat > Modelfile <<EOF
 FROM ./voice-research-mistral-7b.gguf
 
@@ -479,28 +377,31 @@ SYSTEM """You are a voice research assistant. You help users by optimizing searc
 EOF
 ```
 
-#### 3. Import to Ollama
+### Step 3: Import to Ollama
 
 ```bash
 # Import the model
-ollama create voice-research-mistral:latest -f Modelfile
+ollama create voice-research:latest -f Modelfile
 
 # Test the model
-ollama run voice-research-mistral:latest "Convert this to a search query: What's new with AI agents?"
+ollama run voice-research:latest "Convert this to a search query: What's new with AI agents?"
+
+# List models to verify
+ollama list
 ```
 
-#### 4. Configure Your Application
+### Step 4: Configure Application
 
 Update `.env`:
 
 ```bash
 LLM_PROVIDER=ollama
 OLLAMA_BASE_URL=http://localhost:11434
-LLM_MODEL=voice-research-mistral:latest
-LLM_ENABLE_LOGGING=true  # Keep collecting data for iteration
+LLM_MODEL=voice-research:latest  # Your fine-tuned model!
+LLM_ENABLE_LOGGING=true          # Keep collecting data for improvement
 ```
 
-#### 5. Restart and Test
+### Step 5: Restart and Test
 
 ```bash
 # Restart the application
@@ -516,126 +417,15 @@ curl -X POST http://localhost:8080/v1/research \
   }'
 ```
 
-### Option B: Deploy with vLLM (High Performance)
-
-For higher throughput in production:
-
-```bash
-# Install vLLM
-pip install vllm
-
-# Serve the model
-python -m vllm.entrypoints.openai.api_server \
-  --model ./finetuning/output/mistral-voice-research \
-  --host 0.0.0.0 \
-  --port 8000
-
-# Update .env to point to vLLM
-OLLAMA_BASE_URL=http://localhost:8000
-```
-
-### Option C: Keep Using OpenAI/Anthropic
-
-You can continue using APIs while collecting data:
-
-```bash
-LLM_PROVIDER=openai
-LLM_API_KEY=your-key
-LLM_MODEL=gpt-4-turbo-preview
-LLM_ENABLE_LOGGING=true  # Still collect data for future fine-tuning
-```
-
----
-
-## API Integration Options
-
-### Using OpenAI API
-
-The implementation in `internal/tools/openai.go` supports:
-
-```bash
-LLM_PROVIDER=openai
-LLM_API_KEY=sk-...
-LLM_MODEL=gpt-4-turbo-preview  # or gpt-4, gpt-3.5-turbo
-```
-
-**Supported Models:**
-- `gpt-4-turbo-preview` - Best quality (recommended)
-- `gpt-4` - High quality
-- `gpt-3.5-turbo` - Fast and cheap
-
-**Cost Estimation (per 1000 queries):**
-
-| Model | Input | Output | Total Cost |
-|-------|-------|--------|------------|
-| GPT-4 Turbo | $10 | $30 | ~$40 |
-| GPT-3.5 Turbo | $1.50 | $2 | ~$3.50 |
-
-### Using Anthropic Claude
-
-To add Claude support, create `internal/tools/anthropic.go`:
-
-```go
-package tools
-
-import (
-    "context"
-    "github.com/anthropics/anthropic-sdk-go"
-)
-
-type AnthropicLLM struct {
-    client *anthropic.Client
-    model  string
-    // ... same structure as OpenAILLM
-}
-
-// Implement the three methods:
-// - GenerateSearchQuery
-// - Summarize
-// - ProposeDraft
-```
-
-Then update `cmd/server/main.go`:
-
-```go
-case "anthropic":
-    llmTool = tools.NewAnthropicLLM(cfg.LLM.APIKey, cfg.LLM.Model, store, cfg.LLM.EnableLogging)
-```
-
-### Using Local Models with Ollama
-
-Ollama supports many models out of the box:
-
-```bash
-# Pull a model
-ollama pull mistral:7b
-ollama pull llama3:8b
-ollama pull phi3:mini
-
-# Configure
-LLM_PROVIDER=ollama
-OLLAMA_BASE_URL=http://localhost:11434
-LLM_MODEL=mistral:7b
-```
-
-**Model Recommendations:**
-
-| Model | Size | Speed | Quality | Use Case |
-|-------|------|-------|---------|----------|
-| Mistral 7B | 7B | Fast | High | Production |
-| Llama 3 8B | 8B | Medium | Very High | Best quality |
-| Phi-3 Mini | 3.8B | Very Fast | Medium | Development |
-| Gemma 7B | 7B | Fast | High | Alternative |
-
 ---
 
 ## Monitoring and Iteration
 
 ### Continuous Improvement Loop
 
-1. **Deploy with data logging enabled**
-   - Keep `LLM_ENABLE_LOGGING=true` even in production
-   - Log all interactions for continuous improvement
+1. **Deploy with logging enabled**
+   - Keep `LLM_ENABLE_LOGGING=true` even with your fine-tuned model
+   - Continue collecting data for future improvements
 
 2. **Monitor performance**
    ```bash
@@ -644,7 +434,7 @@ LLM_MODEL=mistral:7b
    ```
 
 3. **Review and rate new data**
-   - Manually review a sample of new examples
+   - Manually review a sample of outputs
    - Rate good outputs 4-5 stars
    - Flag bad outputs for correction
 
@@ -654,29 +444,19 @@ LLM_MODEL=mistral:7b
    - Compare performance with previous version
 
 5. **A/B test improvements**
-   - Deploy new model as `voice-research-mistral:v2`
+   - Deploy new model as `voice-research:v2`
    - Test on sample queries
    - Roll out if better performance
 
 ### Evaluation Metrics
 
-Track these metrics over time:
+**Track these over time:**
 
-**Automated Metrics:**
 - Average rating (target: >4.0)
 - Validation loss (should decrease)
 - Response time (should be <2s for local models)
-
-**Manual Metrics:**
 - Search query relevance (sample 100 queries/month)
 - Summary accuracy (compare with source content)
-- Note structure quality (proper formatting, citations)
-
-**Business Metrics:**
-- User satisfaction
-- Time saved per query
-- Number of approved drafts
-- API cost savings (if migrating from API)
 
 ---
 
@@ -689,19 +469,11 @@ Track these metrics over time:
 micro_batch_size: 1
 gradient_accumulation_steps: 8
 
-# Use smaller model
-base_model: mistralai/Mistral-7B-Instruct-v0.2  # Already instruction-tuned
-
 # Use 4-bit quantization
 load_in_4bit: true
 ```
 
 ### Poor Model Performance
-
-**Symptoms:**
-- Model generates nonsense
-- Responses too short/long
-- Doesn't follow format
 
 **Solutions:**
 
@@ -710,31 +482,9 @@ load_in_4bit: true
 3. **Adjust hyperparameters:**
    ```yaml
    learning_rate: 0.0001  # Lower = more conservative
-   num_epochs: 5          # More epochs (watch for overfitting)
+   num_epochs: 5          # More epochs
    lora_r: 64             # Higher rank = more capacity
    ```
-
-4. **Use instruction-tuned base model:**
-   ```yaml
-   base_model: mistralai/Mistral-7B-Instruct-v0.2
-   ```
-
-### Training Too Slow
-
-```bash
-# Use flash attention
-flash_attention: true
-
-# Use bf16 instead of fp16
-bf16: true
-fp16: false
-
-# Reduce sequence length if possible
-sequence_len: 1024  # Instead of 2048
-
-# Use gradient checkpointing (saves memory)
-gradient_checkpointing: true
-```
 
 ### Model Doesn't Load in Ollama
 
@@ -745,9 +495,6 @@ file voice-research-mistral-7b.gguf
 # Try different quantization
 # Q4_K_M = good balance
 # Q5_K_M = higher quality
-# Q8_0 = best quality, larger size
-
-# Re-convert with specific quant
 python convert.py model/ --outtype q4_k_m --outfile model.gguf
 ```
 
@@ -757,93 +504,50 @@ python convert.py model/ --outtype q4_k_m --outfile model.gguf
 
 ### Training Costs
 
-**One-Time Fine-Tuning:**
-
 | GPU | Cost/Hour | Training Time | Total Cost |
 |-----|-----------|---------------|------------|
 | RTX 4090 (cloud) | $0.79 | 6 hours | ~$5 |
 | A100 (cloud) | $1.10 | 3 hours | ~$3.30 |
 | Own RTX 4090 | Electricity | 6 hours | ~$1 |
 
-**Re-Training (Monthly):**
-- Same as above, but you're improving the model
-- Decreases over time as quality improves
+### Inference Costs (Self-Hosted)
 
-### Inference Costs
-
-**API (OpenAI GPT-4):**
-- Cost per query: $0.01-0.05
-- 1,000 queries/month: $10-50
-- 10,000 queries/month: $100-500
-
-**Self-Hosted (Ollama):**
-- Fixed cost: $1,500-2,000 (RTX 4090 hardware)
+- Fixed cost: ~$1,500-2,000 (RTX 4090 hardware)
 - Operating cost: ~$10/month (electricity)
-- Cost per query: ~$0.001 (electricity only)
-- Break-even: ~6-12 months depending on usage
-
-### ROI Calculation
-
-**Example: 5,000 queries/month**
-
-| Option | Month 1 | Month 6 | Month 12 | Total Year 1 |
-|--------|---------|---------|----------|--------------|
-| OpenAI API | $150 | $150 | $150 | $1,800 |
-| Self-Hosted | $1,505 | $60 | $60 | $1,625 |
-| **Savings** | -$1,355 | +$90 | +$90 | +$175 |
-
-**Recommendation:**
-- <1,000 queries/month: Use APIs
-- 1,000-5,000 queries/month: Fine-tune + self-host
-- >5,000 queries/month: Definitely self-host
+- Cost per query: ~$0.001
 
 ---
 
-## Next Steps
+## Timeline Summary
 
-1. **Start collecting data** (Day 1)
-   - Enable logging, use the app normally
-   - Target: 500+ examples per task minimum
-
-2. **First fine-tune** (After 3-6 months)
-   - Export data, train Mistral 7B
-   - Test performance vs GPT-4
-
-3. **Deploy** (After successful fine-tune)
-   - Run with Ollama locally
-   - Monitor quality and speed
-
-4. **Iterate** (Monthly)
-   - Review new data
-   - Re-fine-tune with improved dataset
-   - Track improvements
+| Phase | Duration | Goal |
+|-------|----------|------|
+| Data Collection | 3-6 months | 2,000+ examples per task |
+| Export & Prepare | 1 day | Clean dataset ready |
+| Fine-Tuning | 4-12 hours | Trained model |
+| Deployment | 1 hour | Running with Ollama |
+| Iteration | Ongoing | Continuous improvement |
 
 ---
 
 ## Additional Resources
 
 ### Documentation
+
 - [Axolotl Documentation](https://github.com/OpenAccess-AI-Collective/axolotl)
 - [Hugging Face PEFT](https://huggingface.co/docs/peft)
 - [Ollama Documentation](https://ollama.ai/docs)
 - [LoRA Paper](https://arxiv.org/abs/2106.09685)
 
 ### Communities
-- [Axolotl Discord](https://discord.gg/axolotl-ai)
+
 - [LocalLLaMA Reddit](https://reddit.com/r/LocalLLaMA)
 - [Hugging Face Forums](https://discuss.huggingface.co/)
-
-### Example Projects
-- [Stanford Alpaca](https://github.com/tatsu-lab/stanford_alpaca)
-- [OpenAssistant](https://github.com/LAION-AI/Open-Assistant)
 
 ---
 
 ## Support
 
-For questions or issues:
-1. Check this guide and [README.md](README.md)
-2. Review [API_EXAMPLES.md](API_EXAMPLES.md)
-3. Open an issue on GitHub
-
-**Happy Fine-Tuning! 🚀**
+- General documentation: [README.md](README.md)
+- LLM setup: [LLM_INTEGRATION_GUIDE.md](LLM_INTEGRATION_GUIDE.md)
+- Issues: GitHub Issues

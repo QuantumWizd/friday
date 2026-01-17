@@ -1,16 +1,17 @@
 # Voice Research Assistant
 
-A trust-first voice-driven research assistant that searches the web, fetches content, and creates notes with explicit user approval.
+A trust-first voice-driven research assistant that searches the web, fetches content, and creates notes with explicit user approval. Powered by **local LLM (Ollama)** for privacy and cost savings.
 
 ## Features
 
 - **Voice-to-Research**: Takes user queries (text from voice), searches web sources, and produces summaries with citations
+- **Local LLM**: Uses Ollama with Mistral 7B - no API keys required, fully private
+- **Fallback Search**: Google Custom Search with DuckDuckGo fallback
 - **Explicit Approval Workflow**: All notes require explicit user approval before saving
+- **Training Data Collection**: Automatically collects data for fine-tuning your own model
 - **Audit Logging**: Every action is logged for full auditability
 - **SSRF Protection**: Validates URLs and prevents fetching from private IPs
 - **Content Sanitization**: Strips JavaScript and unsafe HTML from fetched pages
-- **Daily Digest**: Optional scheduled job to fetch curated sources and create draft notes
-- **Append-Only Storage**: Notes are versioned; no silent edits
 
 ## Architecture
 
@@ -19,9 +20,9 @@ A trust-first voice-driven research assistant that searches the web, fetches con
 1. **API Gateway** - HTTP endpoints for research, notes, and approvals
 2. **Orchestrator** - Validates policies and coordinates LLM + tools
 3. **Tools**:
-   - Search Tool (placeholder - integrate with DuckDuckGo, SerpAPI, etc.)
+   - Search Tool (Google Custom Search + DuckDuckGo fallback)
    - Fetch Tool (HTTP client with SSRF protection and sanitization)
-   - LLM Tool (placeholder - integrate with OpenAI, Anthropic, etc.)
+   - LLM Tool (Ollama with Mistral 7B)
 4. **Storage** - PostgreSQL with pgvector for embeddings
 
 ### Trust Rules (Hard Constraints)
@@ -38,70 +39,88 @@ A trust-first voice-driven research assistant that searches the web, fetches con
 - **Language**: Go 1.22+
 - **Framework**: Chi (HTTP router)
 - **Database**: PostgreSQL 15+ with pgvector extension
+- **LLM**: Ollama (local) with Mistral 7B
+- **Search**: Google Custom Search API + DuckDuckGo fallback
 - **Migrations**: goose
 - **Logging**: zap
 - **Scheduling**: robfig/cron
-- **Sanitization**: goquery
 
 ## Quick Start
 
 ### Prerequisites
 
 - Docker and Docker Compose
+- [Ollama](https://ollama.ai/download) installed locally
 - Go 1.22+ (for local development)
-- PostgreSQL 15+ with pgvector (if running without Docker)
+- Google Custom Search API key (free: 100 queries/day)
 
-### Using Docker Compose (Recommended)
+### Step 1: Install Ollama and Pull Model
 
-1. Clone the repository:
+```bash
+# Install Ollama (macOS)
+brew install ollama
+
+# Or Linux
+curl https://ollama.ai/install.sh | sh
+
+# Pull Mistral 7B model
+ollama pull mistral:7b
+
+# Verify it's running
+ollama list
+```
+
+### Step 2: Get Google Custom Search API (Free)
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/)
+2. Create a new project or select existing
+3. Enable "Custom Search API"
+4. Create credentials (API Key)
+5. Go to [Programmable Search Engine](https://programmablesearchengine.google.com/)
+6. Create a search engine and enable "Search the entire web"
+7. Copy the Search Engine ID
+
+### Step 3: Configure Environment
+
 ```bash
 cd voice-research-assistant
-```
-
-2. Copy the example environment file:
-```bash
 cp .env.example .env
 ```
 
-3. Edit `.env` and set your LLM API key:
+Edit `.env`:
 ```bash
-LLM_API_KEY=your-actual-api-key
+# LLM - Ollama (local, free)
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+LLM_MODEL=mistral:7b
+LLM_ENABLE_LOGGING=true
+
+# Search - Google (free: 100/day) + DuckDuckGo fallback
+GOOGLE_API_KEY=your-google-api-key
+GOOGLE_SEARCH_ID=your-search-engine-id
+
+# Database
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/voice_research?sslmode=disable
 ```
 
-4. Start the services:
+### Step 4: Start Services
+
 ```bash
+# Start PostgreSQL and app with Docker
 make docker-up
-```
 
-5. The API will be available at `http://localhost:8080`
-
-### Local Development
-
-1. Start PostgreSQL with pgvector:
-```bash
-docker run -d \
-  --name voice-research-postgres \
-  -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=voice_research \
-  -p 5432:5432 \
-  pgvector/pgvector:pg15
-```
-
-2. Run migrations:
-```bash
-export DATABASE_URL="postgres://postgres:postgres@localhost:5432/voice_research?sslmode=disable"
+# Or run locally
+docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=voice_research -p 5432:5432 pgvector/pgvector:pg15
 make migrate-up
-```
-
-3. Copy and configure `.env`:
-```bash
-cp .env.example .env
-# Edit .env with your settings
-```
-
-4. Run the server:
-```bash
 make run
+```
+
+### Step 5: Test
+
+```bash
+curl -X POST http://localhost:8080/v1/research \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What are AI agents?", "max_sources": 3}'
 ```
 
 ## API Endpoints
@@ -175,26 +194,25 @@ Search and list saved notes.
 
 Retrieve a specific note with sources.
 
+### Training Data
+
+**GET** `/v1/training-data?limit=100`
+
+View collected training data for fine-tuning.
+
+**GET** `/v1/training-data/stats`
+
+Get training data statistics.
+
+**POST** `/v1/training-data/{id}/rate`
+
+Rate training data quality (1-5 stars).
+
 ### Audit Logs
 
 **GET** `/v1/audit?limit=50&offset=0`
 
 View audit logs of all actions.
-
-### Daily Digest Job
-
-**POST** `/v1/jobs/daily-digest`
-
-Manually trigger the daily digest job.
-
-```json
-{
-  "sources": [
-    "https://news.ycombinator.com/rss",
-    "https://example.com/feed"
-  ]
-}
-```
 
 ## Configuration
 
@@ -204,16 +222,57 @@ All configuration is via environment variables (see `.env.example`):
 |----------|-------------|---------|
 | `SERVER_PORT` | HTTP server port | 8080 |
 | `DATABASE_URL` | PostgreSQL connection string | Required |
+| `LLM_PROVIDER` | LLM provider (ollama) | ollama |
+| `OLLAMA_BASE_URL` | Ollama server URL | http://localhost:11434 |
+| `LLM_MODEL` | Ollama model name | mistral:7b |
+| `LLM_ENABLE_LOGGING` | Collect training data | true |
+| `GOOGLE_API_KEY` | Google Custom Search API key | Optional |
+| `GOOGLE_SEARCH_ID` | Google Search Engine ID | Optional |
 | `MAX_FETCH_SIZE_MB` | Max page size to fetch | 2 |
 | `MAX_FETCH_COUNT` | Max pages to fetch per request | 5 |
 | `HTTP_TIMEOUT_SECONDS` | HTTP request timeout | 30 |
-| `LLM_PROVIDER` | LLM provider (openai, anthropic) | openai |
-| `LLM_API_KEY` | LLM API key | Required for LLM |
-| `LLM_MODEL` | LLM model name | gpt-4-turbo-preview |
 | `DIGEST_CRON_SCHEDULE` | Cron schedule for digest | 0 9 * * * |
-| `DIGEST_SOURCES` | Comma-separated URLs | - |
 | `ALLOWED_DOMAINS` | Domain allowlist (empty = all) | - |
-| `LOG_LEVEL` | Log level (debug, info, warn, error) | info |
+| `LOG_LEVEL` | Log level | info |
+
+## Search Providers
+
+The system uses a fallback chain for search:
+
+1. **Google Custom Search** (if configured) - 100 free queries/day
+2. **DuckDuckGo** - Unlimited, no API key needed
+3. **SearXNG** - Self-hosted option
+
+If Google returns no results or isn't configured, it automatically falls back to DuckDuckGo.
+
+## Training Data Collection
+
+Every LLM interaction is automatically logged when `LLM_ENABLE_LOGGING=true`. This creates a dataset for fine-tuning your own model.
+
+Each research query creates 3 training records:
+1. **Search query generation** - User query → Optimized search query
+2. **Summarization** - Web content → Summary with citations
+3. **Draft proposal** - Summary → Structured note with title
+
+### Viewing Training Data
+
+```bash
+# Get statistics
+curl http://localhost:8080/v1/training-data/stats
+
+# View all training data
+curl "http://localhost:8080/v1/training-data?limit=100"
+```
+
+### Exporting for Fine-Tuning
+
+```bash
+go run cmd/export-training-data/main.go \
+  --format alpaca \
+  --output ./training-data
+```
+
+See [FINE_TUNING_GUIDE.md](FINE_TUNING_GUIDE.md) for detailed instructions.
 
 ## Security Features
 
@@ -237,13 +296,6 @@ All fetched HTML is:
 - Max fetch count: Configurable (default 5 pages)
 - HTTP timeouts: Configurable (default 30s)
 
-### Domain Allowlist
-
-Optionally restrict fetching to specific domains:
-```bash
-ALLOWED_DOMAINS=wikipedia.org,example.com
-```
-
 ## Development
 
 ### Project Structure
@@ -251,19 +303,21 @@ ALLOWED_DOMAINS=wikipedia.org,example.com
 ```
 voice-research-assistant/
 ├── cmd/
-│   └── server/           # Main application entry point
+│   ├── server/               # Main application entry point
+│   └── export-training-data/ # Training data export tool
 ├── internal/
-│   ├── api/              # HTTP handlers and routes
-│   ├── config/           # Configuration management
-│   ├── middleware/       # HTTP middleware (audit logging)
-│   ├── models/           # Data models
-│   ├── orchestrator/     # Business logic orchestration
-│   ├── storage/          # Database layer
-│   └── tools/            # Search, Fetch, LLM tools
-├── migrations/           # Database migrations
+│   ├── api/                  # HTTP handlers and routes
+│   ├── config/               # Configuration management
+│   ├── middleware/           # HTTP middleware (audit logging)
+│   ├── models/               # Data models
+│   ├── orchestrator/         # Business logic orchestration
+│   ├── storage/              # Database layer
+│   └── tools/                # Search, Fetch, LLM tools
+├── migrations/               # Database migrations
+├── finetuning/               # Fine-tuning scripts and configs
 ├── pkg/
-│   └── logger/           # Logging utilities
-└── scripts/              # Utility scripts
+│   └── logger/               # Logging utilities
+└── scripts/                  # Utility scripts
 ```
 
 ### Running Tests
@@ -274,146 +328,69 @@ make test
 
 ### Database Migrations
 
-Create a new migration:
 ```bash
-goose -dir migrations create my_migration sql
-```
-
-Apply migrations:
-```bash
+# Apply migrations
 make migrate-up
-```
 
-Rollback migrations:
-```bash
+# Rollback migrations
 make migrate-down
-```
-
-## Extending the System
-
-### Integrating Real Search
-
-Replace `tools.PlaceholderSearch` with a real search implementation:
-
-```go
-// internal/tools/duckduckgo.go
-type DuckDuckGoSearch struct {
-    // ... implementation
-}
-
-func (s *DuckDuckGoSearch) Search(ctx context.Context, query string, maxResults int) ([]SearchResult, error) {
-    // Call DuckDuckGo API
-}
-```
-
-### Integrating Real LLM
-
-Replace `tools.PlaceholderLLM` with OpenAI, Anthropic, etc.:
-
-```go
-// internal/tools/openai.go
-type OpenAILLM struct {
-    client *openai.Client
-}
-
-func (l *OpenAILLM) GenerateSearchQuery(ctx context.Context, userQuery string) (string, error) {
-    // Call OpenAI API
-}
-```
-
-### Adding Vector Search
-
-Uncomment and implement the pgvector embedding storage for semantic search:
-
-```go
-// Generate embeddings after note creation
-embedding := generateEmbedding(noteContent)
-storeEmbedding(noteVersionID, embedding)
-
-// Search by similarity
-results := searchBySimilarity(queryEmbedding)
 ```
 
 ## Deployment
 
+### Production with Docker
+
+```bash
+# Build and run
+docker-compose up -d
+
+# View logs
+docker-compose logs -f app
+```
+
 ### Production Considerations
 
-1. **Use a reverse proxy** (nginx, Caddy) with HTTPS
-2. **Set strong DATABASE_URL** with proper authentication
-3. **Configure LLM_API_KEY** securely (use secrets management)
-4. **Set ALLOWED_DOMAINS** to restrict fetch targets
+1. **Run Ollama on GPU server** for faster inference
+2. **Use a reverse proxy** (nginx, Caddy) with HTTPS
+3. **Set strong DATABASE_URL** with proper authentication
+4. **Configure ALLOWED_DOMAINS** to restrict fetch targets
 5. **Monitor audit logs** for suspicious activity
-6. **Enable rate limiting** on endpoints
-7. **Set up backup** for PostgreSQL database
-
-### Example Production docker-compose.yml
-
-```yaml
-services:
-  postgres:
-    image: pgvector/pgvector:pg15
-    volumes:
-      - /data/postgres:/var/lib/postgresql/data
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-    secrets:
-      - db_password
-
-  app:
-    image: voice-research-assistant:latest
-    environment:
-      DATABASE_URL: postgres://postgres@postgres/voice_research
-      LLM_API_KEY_FILE: /run/secrets/llm_api_key
-    secrets:
-      - llm_api_key
-    restart: always
-
-secrets:
-  db_password:
-    external: true
-  llm_api_key:
-    external: true
-```
+6. **Set up backup** for PostgreSQL database
 
 ## Troubleshooting
 
-### Database Connection Issues
+### Ollama Connection Issues
 
 ```bash
-# Check if PostgreSQL is running
-docker ps | grep postgres
+# Check if Ollama is running
+curl http://localhost:11434/api/tags
 
-# Test connection
-psql "postgres://postgres:postgres@localhost:5432/voice_research" -c "SELECT 1"
+# Restart Ollama
+pkill ollama
+ollama serve
 ```
 
-### Migration Errors
+### Search Not Working
 
 ```bash
-# Check migration status
-goose -dir migrations postgres "$DATABASE_URL" status
+# Test Google API directly
+curl "https://www.googleapis.com/customsearch/v1?key=YOUR_KEY&cx=YOUR_ID&q=test&num=3"
 
-# Reset database (WARNING: deletes all data)
-goose -dir migrations postgres "$DATABASE_URL" reset
+# If Google fails, DuckDuckGo is used automatically
 ```
 
-### LLM Integration
+### Slow Responses
 
-The placeholder LLM returns mock data. To integrate a real LLM:
-1. Install the SDK (e.g., `go get github.com/sashabaranov/go-openai`)
-2. Implement `tools.LLMTool` interface
-3. Update `cmd/server/main.go` to use real implementation
+LLM calls can take 30-120 seconds depending on:
+- Model size (mistral:7b vs smaller models)
+- Hardware (GPU vs CPU)
+- Query complexity
+
+The server has a 180-second write timeout to accommodate this.
 
 ## License
 
 MIT
-
-## Contributing
-
-1. Follow the trust rules (see prompt.txt)
-2. Add tests for new features
-3. Update documentation
-4. Run `make test` before submitting
 
 ## Support
 
