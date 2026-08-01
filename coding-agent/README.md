@@ -1,216 +1,132 @@
-# Friday - AI Coding Agent
+# Friday — Coding Agent
 
-An autonomous AI coding agent that uses MCP (Model Context Protocol) to interact with GitHub, filesystem, and shell to fix issues, write code, and create PRs.
+Autonomous coding agent that takes a GitHub issue, plans a fix using an LLM, writes the code through MCP servers, runs tests, and opens a PR. All activity is saved to PostgreSQL for future model training.
 
-## Overview
+## What It Does
 
-```
-"Fix issue #42"
-      ↓
-┌─────────────────────────────────────────────────────────┐
-│              FRIDAY AI CODING AGENT                      │
-│            (Your Fine-tuned Local LLM)                   │
-└─────────────────────────────────────────────────────────┘
-      ↓
-┌─────────────────────────────────────────────────────────┐
-│                    MCP LAYER                             │
-│  ┌─────────┬─────────┬─────────┬─────────┐             │
-│  │ GitHub  │Filesystem│ Shell  │ Memory  │             │
-│  │ Server  │ Server   │ Server │ Server  │             │
-│  └─────────┴─────────┴─────────┴─────────┘             │
-└─────────────────────────────────────────────────────────┘
-      ↓
-Code Changes → Tests Pass → PR Created
-```
+1. You give it a GitHub issue number or a task description
+2. The planner reads the issue, the repo structure, and relevant files
+3. The executor writes code changes through the filesystem MCP server
+4. The shell MCP server runs tests and builds
+5. The reviewer checks the result — if it passes, a PR is opened via the GitHub MCP server
+6. Every LLM call, MCP tool call, and fix is saved to the database
 
-## Current Status
+## LLM Fallback Chain
 
-**Phase 1: MCP Foundation** ✅ Complete
+Claude → OpenAI → Llama (local, via LM Studio / llama.cpp)
 
-- [x] MCP protocol types (`pkg/mcp/types.go`)
-- [x] JSON-RPC message handling (`pkg/mcp/protocol.go`)
-- [x] Transport layer for stdio (`pkg/mcp/transport.go`)
-- [x] MCP client with tool discovery and execution (`pkg/mcp/client.go`)
-- [x] Multi-client for managing multiple MCP servers
+If Claude has no API credits it falls back to OpenAI. If OpenAI fails it falls back to the local Llama server. With no cloud keys configured, Llama is used directly.
 
-**Phase 2: GitHub MCP Server** ✅ Complete
+## MCP Servers
 
-- [x] GitHub API client wrapper (`mcp-servers/github/github.go`)
-- [x] 7 issue tools: get, list, create, update, comment, list comments, search
-- [x] 4 code tools: get file, list files, get tree, search
-- [x] 7 PR tools: get, list, create, get files, diff, merge, list reviews
-- [x] 7 branch tools: list, get, create, delete, get commit, compare, create commit
+Three servers run as local binaries:
 
-**Phase 3: Filesystem + Shell Servers** ✅ Complete
+| Server | Binary | What it does |
+|--------|--------|--------------|
+| GitHub | `mcp-servers/github/github-mcp-server` | Read issues, files, branches; open PRs |
+| Filesystem | `mcp-servers/filesystem/filesystem-mcp-server` | Read and write local files |
+| Shell | `mcp-servers/shell/shell-mcp-server` | Run tests, builds, git commands |
 
-- [x] Filesystem MCP server with 10 secure tools
-- [x] Shell executor with allowlist/blocklist security
-- [x] 7 shell tools: run command, tests, build, lint, git, list, validate
-
-**Phase 4: Agent Core** ✅ Complete
-
-- [x] Ollama LLM integration (`internal/llm/ollama.go`)
-- [x] Task planner with LLM-based analysis (`internal/agent/planner.go`)
-- [x] Action executor with MCP integration (`internal/agent/executor.go`)
-- [x] Result reviewer with validation (`internal/agent/reviewer.go`)
-- [x] Memory manager for context tracking (`internal/agent/memory.go`)
-- [x] Agent orchestrator for 3-phase cycle (`internal/agent/orchestrator.go`)
-- [x] Full CLI with event handling (`cmd/agent/main.go`)
-
-**Next Phases:**
-
-- Phase 5: Training Data Collection
-- Phase 6: Fine-Tuning
-
-## Quick Start
+## How to Build and Run
 
 ### Prerequisites
 
 - Go 1.22+
-- Ollama with mistral:7b or codellama:7b
-- Docker (for shell sandbox)
-- PostgreSQL 15+ with pgvector
+- LM Studio (or another llama.cpp-based server) running locally with a Llama-family instruct model loaded
+- The three MCP server binaries already built in `../mcp-servers/`
 
-### Installation
+### Step 1 — Start LM Studio
+
+Load a model (a coding-focused instruct model like Qwen2.5-Coder or Llama-3.1-8B-Instruct works well) and start the local server on port 1234.
+
+Verify it's running:
+```bash
+curl http://localhost:1234/v1/models
+```
+
+### Step 2 — Configure
+
+Edit `config.json` with your keys:
+
+```json
+{
+  "llm_provider": "llama",
+  "claude_api_key": "sk-ant-...",
+  "claude_model": "claude-sonnet-4-6",
+  "openai_api_key": "sk-proj-...",
+  "llama_base_url": "http://localhost:1234/v1",
+  "llama_api_key": "lm-studio",
+  "llama_model": "qwen2.5-coder-7b-instruct",
+  "database_url": "postgres://...",
+  "work_dir": "/Users/you/your-repo",
+  "mcp_servers": {
+    "github": {
+      "command": "/path/to/friday/mcp-servers/github/github-mcp-server",
+      "env": { "GITHUB_TOKEN": "ghp_..." }
+    },
+    "filesystem": {
+      "command": "/path/to/friday/mcp-servers/filesystem/filesystem-mcp-server"
+    },
+    "shell": {
+      "command": "/path/to/friday/mcp-servers/shell/shell-mcp-server"
+    }
+  }
+}
+```
+
+The `llm_provider` field sets the primary LLM (`"claude"`, `"openai"`, or `"llama"`). Claude and OpenAI both fall back to the local Llama server automatically if the primary fails. `llama_model` must exactly match the model id LM Studio reports at `GET /v1/models`.
+
+### Step 3 — Build the MCP Servers (first time only)
 
 ```bash
-# Clone the repo
-git clone https://github.com/raghulr/friday
-cd friday/coding-agent
-
-# Copy environment config
-cp .env.example .env
-# Edit .env with your GitHub token and settings
-
-# Build
-go build -o bin/friday ./cmd/agent
-
-# Run
-./bin/friday "Fix issue #42 in my-repo"
+# From the repo root
+go build -o mcp-servers/github/github-mcp-server ./mcp-servers/github
+go build -o mcp-servers/filesystem/filesystem-mcp-server ./mcp-servers/filesystem
+go build -o mcp-servers/shell/shell-mcp-server ./mcp-servers/shell
 ```
+
+### Step 4 — Build the Agent
+
+```bash
+cd coding-agent
+go build -o agent ./cmd/agent
+```
+
+### Step 5 — Run
+
+```bash
+# Give it a GitHub issue
+./agent "fix issue #42 in owner/repo"
+
+# Give it a plain task
+./agent "add input validation to the login form in internal/api/handlers.go"
+
+# Quick test (runs 2 simple prompts)
+./test_agent.sh
+```
+
+The agent prints its plan, each MCP tool call, and the final result. If it opens a PR you'll see the URL at the end.
+
+## Database Tables
+
+All data is saved to Aiven PostgreSQL:
+
+| Table | What's stored |
+|-------|---------------|
+| `agent_tasks` | Each run — issue, status, result |
+| `agent_fixes` | Each file changed — diff, before/after |
+| `agent_mcp_calls` | Every MCP tool call — input, output, duration |
+| `agent_llm_interactions` | Every LLM prompt and response |
 
 ## Project Structure
 
 ```
 coding-agent/
-├── cmd/
-│   └── agent/           # Main CLI entry point
-│
+├── cmd/agent/              — CLI entry point
 ├── internal/
-│   ├── agent/           # Agent core (TODO)
-│   │   ├── orchestrator.go
-│   │   ├── planner.go
-│   │   ├── executor.go
-│   │   └── reviewer.go
-│   │
-│   ├── llm/             # LLM client (TODO)
-│   │   └── ollama.go
-│   │
-│   └── collector/       # Training data (TODO)
-│       └── github.go
-│
-├── pkg/
-│   └── mcp/             # MCP client library ✅
-│       ├── types.go     # Protocol types
-│       ├── protocol.go  # JSON-RPC handling
-│       ├── transport.go # Transport layer
-│       └── client.go    # Client implementation
-│
-└── finetuning/
-    └── coding/          # Coding model training (TODO)
+│   ├── agent/              — Orchestrator, planner, executor, reviewer, memory
+│   ├── db/                 — PostgreSQL store for training data
+│   └── llm/                — Claude, OpenAI, and local Llama (LM Studio) clients
+└── pkg/
+    └── mcp/                — MCP protocol client (types, transport, client)
 ```
-
-## MCP Client Usage
-
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-    "github.com/raghulr/friday/coding-agent/pkg/mcp"
-)
-
-func main() {
-    // Create transport for an MCP server
-    transport := mcp.NewStdioTransport(mcp.StdioTransportConfig{
-        Command: "npx",
-        Args:    []string{"-y", "@modelcontextprotocol/server-github"},
-        Env:     []string{"GITHUB_TOKEN=ghp_xxx"},
-    })
-
-    // Create client
-    client := mcp.NewClient(mcp.ClientConfig{
-        Transport: transport,
-        ClientInfo: mcp.Implementation{
-            Name:    "my-app",
-            Version: "1.0.0",
-        },
-    })
-
-    // Connect
-    ctx := context.Background()
-    if err := client.Connect(ctx); err != nil {
-        panic(err)
-    }
-    defer client.Close()
-
-    // List available tools
-    tools, _ := client.ListTools(ctx)
-    for _, tool := range tools {
-        fmt.Printf("Tool: %s - %s\n", tool.Name, tool.Description)
-    }
-
-    // Call a tool
-    result, _ := client.CallTool(ctx, "get_issue", map[string]interface{}{
-        "repo":   "owner/repo",
-        "number": 42,
-    })
-
-    fmt.Println(result.Content[0].Text)
-}
-```
-
-## Multi-Client for Multiple Servers
-
-```go
-// Create multi-client
-mc := mcp.NewMultiClient()
-
-// Add servers
-mc.AddServer(ctx, "github", mcp.ServerConfig{
-    Command: "npx",
-    Args:    []string{"-y", "@modelcontextprotocol/server-github"},
-    Env:     map[string]string{"GITHUB_TOKEN": os.Getenv("GITHUB_TOKEN")},
-})
-
-mc.AddServer(ctx, "filesystem", mcp.ServerConfig{
-    Command: "npx",
-    Args:    []string{"-y", "@modelcontextprotocol/server-filesystem", "./"},
-})
-
-// Get all tools from all servers
-allTools, _ := mc.AllTools(ctx)
-
-// Call tool on specific server
-result, _ := mc.CallToolOnServer(ctx, "github", "get_issue", args)
-```
-
-## Configuration
-
-See [.env.example](.env.example) for all configuration options.
-
-Key settings:
-
-| Variable          | Description                             |
-| ----------------- | --------------------------------------- |
-| `GITHUB_TOKEN`    | GitHub Personal Access Token            |
-| `OLLAMA_BASE_URL` | Ollama server URL                       |
-| `LLM_MODEL`       | Model to use (mistral:7b, codellama:7b) |
-| `MCP_*_ENABLED`   | Enable/disable MCP servers              |
-
-## Related
-
-- [Voice Research Assistant](../voice-research-assistant/) - Research assistant for training data collection
-- [CODING_AGENT_ROADMAP.md](../voice-research-assistant/CODING_AGENT_ROADMAP.md) - Full implementation roadmap
-- [MCP Documentation](https://modelcontextprotocol.io/) - Official MCP docs

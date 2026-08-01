@@ -148,8 +148,12 @@ func (c *Client) processMessage(data []byte) {
 
 // handleResponse handles response messages
 func (c *Client) handleResponse(resp *Response) {
+	// Normalize the ID to int64 for comparison
+	// JSON unmarshals numbers as float64, but we store as int64
+	normalizedID := normalizeID(resp.ID)
+
 	c.pendingMu.RLock()
-	ch, ok := c.pending[resp.ID]
+	ch, ok := c.pending[normalizedID]
 	c.pendingMu.RUnlock()
 
 	if ok {
@@ -157,6 +161,20 @@ func (c *Client) handleResponse(resp *Response) {
 		case ch <- resp:
 		default:
 		}
+	}
+}
+
+// normalizeID converts JSON number IDs to int64 for consistent map key comparison
+func normalizeID(id interface{}) interface{} {
+	switch v := id.(type) {
+	case float64:
+		return int64(v)
+	case int:
+		return int64(v)
+	case int64:
+		return v
+	default:
+		return id
 	}
 }
 
@@ -225,14 +243,14 @@ func (c *Client) sendRequest(ctx context.Context, method string, params interfac
 		return nil, err
 	}
 
-	// Wait for response
+	// Wait for response (increased timeout to 30 seconds for MCP servers to initialize)
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case resp := <-respChan:
 		return resp, nil
-	case <-time.After(60 * time.Second):
-		return nil, fmt.Errorf("request timeout")
+	case <-time.After(30 * time.Second):
+		return nil, fmt.Errorf("request timeout after 30 seconds waiting for %s", method)
 	}
 }
 

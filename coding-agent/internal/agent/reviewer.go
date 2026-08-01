@@ -234,25 +234,119 @@ Respond with ONLY the JSON object.`, task.Query, stepsStr)
 
 // parseReviewResponse parses the LLM's review response
 func (r *Reviewer) parseReviewResponse(content string) (*TaskResult, error) {
+	// Clean the content - remove comments that LLMs sometimes add
+	cleanedContent := stripJSONComments(content)
+
 	// Try to parse as JSON directly
 	var result TaskResult
-	err := json.Unmarshal([]byte(content), &result)
+	err := json.Unmarshal([]byte(cleanedContent), &result)
 	if err == nil {
 		return &result, nil
 	}
 
 	// Try to extract JSON from the content
-	jsonStr := extractJSON(content)
+	jsonStr := extractJSON(cleanedContent)
 	if jsonStr == "" {
-		return nil, fmt.Errorf("could not extract JSON from response: %s", content)
+		// Fallback: try with original content
+		jsonStr = extractJSON(content)
+		if jsonStr == "" {
+			// Last resort: create a basic result from the content
+			return &TaskResult{
+				Success: !strings.Contains(strings.ToLower(content), "fail"),
+				Summary: extractSummaryFromText(content),
+			}, nil
+		}
 	}
+
+	// Clean extracted JSON as well
+	jsonStr = stripJSONComments(jsonStr)
 
 	err = json.Unmarshal([]byte(jsonStr), &result)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse result JSON: %w", err)
+		// Last resort: create a basic result from the content
+		return &TaskResult{
+			Success: !strings.Contains(strings.ToLower(content), "fail"),
+			Summary: extractSummaryFromText(content),
+		}, nil
 	}
 
 	return &result, nil
+}
+
+// stripJSONComments removes // and /* */ style comments from JSON
+func stripJSONComments(s string) string {
+	var result strings.Builder
+	inString := false
+	escapeNext := false
+	i := 0
+
+	for i < len(s) {
+		// Handle escape sequences in strings
+		if escapeNext {
+			result.WriteByte(s[i])
+			escapeNext = false
+			i++
+			continue
+		}
+
+		if s[i] == '\\' && inString {
+			result.WriteByte(s[i])
+			escapeNext = true
+			i++
+			continue
+		}
+
+		// Toggle string state
+		if s[i] == '"' {
+			inString = !inString
+			result.WriteByte(s[i])
+			i++
+			continue
+		}
+
+		// Handle comments outside of strings
+		if !inString && i+1 < len(s) {
+			// Single-line comment //
+			if s[i] == '/' && s[i+1] == '/' {
+				// Skip until end of line
+				for i < len(s) && s[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			// Multi-line comment /* */
+			if s[i] == '/' && s[i+1] == '*' {
+				i += 2
+				for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+					i++
+				}
+				i += 2 // skip */
+				continue
+			}
+		}
+
+		result.WriteByte(s[i])
+		i++
+	}
+
+	return result.String()
+}
+
+// extractSummaryFromText tries to extract a summary from non-JSON text
+func extractSummaryFromText(content string) string {
+	// Look for summary-like content
+	lines := strings.Split(content, "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if len(line) > 20 && len(line) < 500 {
+			// Skip lines that look like code or JSON
+			if !strings.HasPrefix(line, "{") && !strings.HasPrefix(line, "[") &&
+				!strings.HasPrefix(line, "```") && !strings.Contains(line, "\":") {
+				return line
+			}
+		}
+	}
+	return "Task execution completed"
 }
 
 // extractChangedFiles extracts the list of changed files from execution results

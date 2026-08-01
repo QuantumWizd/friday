@@ -87,9 +87,21 @@ type PRInfo struct {
 
 // AgentConfig contains configuration for the agent
 type AgentConfig struct {
-	// LLM settings
-	OllamaURL string `json:"ollama_url"`
-	Model     string `json:"model"`
+	// LLM provider: "claude", "openai", or "llama" (default: "claude" when ClaudeAPIKey is set)
+	LLMProvider string `json:"llm_provider"`
+
+	// Claude settings
+	ClaudeAPIKey string `json:"claude_api_key"`
+	ClaudeModel  string `json:"claude_model"`
+
+	// OpenAI / ChatGPT settings
+	OpenAIAPIKey string `json:"openai_api_key"`
+	OpenAIModel  string `json:"openai_model"`
+
+	// Llama settings (local LM Studio / llama.cpp server)
+	LlamaBaseURL string `json:"llama_base_url"`
+	LlamaAPIKey  string `json:"llama_api_key"`
+	LlamaModel   string `json:"llama_model"`
 
 	// MCP servers
 	MCPServers map[string]MCPServerConfig `json:"mcp_servers"`
@@ -107,6 +119,19 @@ type AgentConfig struct {
 	// Repository info
 	RepoOwner string `json:"repo_owner"`
 	RepoName  string `json:"repo_name"`
+
+	// Database path for persisting task history (default: ~/.friday/db)
+	DBPath string `json:"db_path"`
+
+	// PostgreSQL URL for persisting all agent data (tasks, fixes, MCP calls, LLM interactions)
+	// e.g. postgres://user:pass@host:5432/db?sslmode=require
+	DatabaseURL string `json:"database_url"`
+
+	// Self-learning / RAG settings
+	EnableRAG         bool   `json:"enable_rag"`
+	RAGTopN           int    `json:"rag_top_n"`           // how many past tasks to inject (default 3)
+	FineTuneThreshold int    `json:"fine_tune_threshold"` // emit suggestion after N successes (default 50)
+	ModelVersion      string `json:"model_version"`       // label stamped on training records
 }
 
 // MCPServerConfig contains configuration for an MCP server

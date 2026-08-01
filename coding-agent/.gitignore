@@ -1,0 +1,16 @@
+# Binaries
+agent
+train
+bin/
+
+# Environment / config with secrets
+.env
+.env.local
+config.json
+config-llm-only.json
+
+# OS
+.DS_Store
+
+# Logs
+*.log

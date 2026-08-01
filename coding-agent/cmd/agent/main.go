@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/raghulr/friday/coding-agent/internal/agent"
 )
@@ -16,19 +17,38 @@ import (
 func main() {
 	// Parse command line flags
 	var (
-		configPath string
-		query      string
-		verbose    bool
+		configPath   string
+		query        string
+		verbose      bool
+		watch        bool
+		pollInterval int
 	)
 
 	flag.StringVar(&configPath, "config", "config.json", "Path to config file")
 	flag.StringVar(&query, "query", "", "Task to execute (e.g., 'Fix issue #42 in my-repo')")
 	flag.BoolVar(&verbose, "verbose", false, "Enable verbose logging")
+	flag.BoolVar(&watch, "watch", false, "Watch agent-created PRs for new comments and auto-fix them")
+	flag.IntVar(&pollInterval, "poll", 5, "Poll interval in minutes for --watch mode (default: 5)")
 	flag.Parse()
 
 	// If no query, use positional argument
 	if query == "" && len(flag.Args()) > 0 {
 		query = flag.Args()[0]
+	}
+
+	if watch {
+		// Create context with signal handling for watch mode
+		watchCtx, watchCancel := context.WithCancel(context.Background())
+		defer watchCancel()
+		sigChan := make(chan os.Signal, 1)
+		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+		go func() { <-sigChan; watchCancel() }()
+
+		if err := runWatch(watchCtx, pollInterval); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if query == "" {
@@ -84,6 +104,44 @@ func run(ctx context.Context, query string, verbose bool) error {
 
 	// Create orchestrator
 	fmt.Println("🔧 Initializing agent...")
+
+	// Show which LLM will be used
+	claudeKey := config.ClaudeAPIKey
+	if claudeKey == "" {
+		claudeKey = os.Getenv("ANTHROPIC_API_KEY")
+	}
+	openaiKey := config.OpenAIAPIKey
+	if openaiKey == "" {
+		openaiKey = os.Getenv("OPENAI_API_KEY")
+	}
+	provider := config.LLMProvider
+	if provider == "" {
+		switch {
+		case claudeKey != "":
+			provider = "claude"
+		case openaiKey != "":
+			provider = "openai"
+		default:
+			provider = "llama"
+		}
+	}
+	switch provider {
+	case "claude":
+		model := config.ClaudeModel
+		if model == "" {
+			model = "claude-sonnet-4-6"
+		}
+		fmt.Printf("🤖 Using Claude (%s) with local Llama fallback\n", model)
+	case "openai":
+		model := config.OpenAIModel
+		if model == "" {
+			model = "gpt-4o"
+		}
+		fmt.Printf("🤖 Using OpenAI (%s) with local Llama fallback\n", model)
+	default:
+		fmt.Printf("🤖 Using Llama (%s) via LM Studio\n", config.LlamaModel)
+	}
+
 	orch, err := agent.NewOrchestrator(config)
 	if err != nil {
 		return fmt.Errorf("failed to create orchestrator: %w", err)
@@ -151,6 +209,32 @@ func run(ctx context.Context, query string, verbose bool) error {
 	return nil
 }
 
+func runWatch(ctx context.Context, pollMinutes int) error {
+	fmt.Printf("🤖 Friday AI Coding Agent — Watch Mode\n\n")
+
+	config, err := loadConfig("config.json")
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+
+	orch, err := agent.NewOrchestrator(config)
+	if err != nil {
+		return fmt.Errorf("failed to create orchestrator: %w", err)
+	}
+	defer orch.Close()
+
+	orch.OnEvent(func(event *agent.Event) { printEvent(event, true) })
+
+	fmt.Println("📡 Connecting to MCP servers...")
+	if err := orch.ConnectMCPServers(ctx); err != nil {
+		return fmt.Errorf("failed to connect to MCP servers: %w", err)
+	}
+
+	interval := time.Duration(pollMinutes) * time.Minute
+	orch.Watch(ctx, interval) // blocks until ctx cancelled
+	return nil
+}
+
 func loadConfig(configPath string) (*agent.AgentConfig, error) {
 	data, err := ioutil.ReadFile(configPath)
 	if err != nil {
@@ -168,8 +252,8 @@ func loadConfig(configPath string) (*agent.AgentConfig, error) {
 
 func getDefaultConfig() *agent.AgentConfig {
 	return &agent.AgentConfig{
-		OllamaURL:         "http://localhost:11434",
-		Model:             "mistral",
+		LlamaBaseURL:      "http://localhost:1234/v1",
+		LlamaAPIKey:       "lm-studio",
 		MaxIterations:     20,
 		AutoApproveTests:  true,
 		AutoApproveBuild:  true,

@@ -1,0 +1,5 @@
+# Coding agent
+go run ./cmd/train finetune
+
+# Voice assistant
+DATABASE_URL=... go run ./cmd/finetune finetune

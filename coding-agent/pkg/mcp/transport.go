@@ -83,10 +83,8 @@ func (t *StdioTransport) Start(ctx context.Context) error {
 	// Create the command
 	t.cmd = exec.CommandContext(ctx, t.command, t.args...)
 
-	// Set environment
-	if len(t.env) > 0 {
-		t.cmd.Env = append(os.Environ(), t.env...)
-	}
+	// Set environment - ALWAYS include parent env, then add our own
+	t.cmd.Env = append(os.Environ(), t.env...)
 
 	// Set working directory
 	if t.workDir != "" {

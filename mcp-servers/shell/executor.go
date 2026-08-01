@@ -52,9 +52,11 @@ func NewShellExecutor(workDir string, timeoutSeconds int) *ShellExecutor {
 		"ruff", "black", "flake8", "mypy",
 		"rubocop",
 
-		// Git (read-only operations)
+		// Git operations (full workflow support)
 		"git status", "git diff", "git log", "git show", "git branch",
 		"git remote", "git fetch", "git ls-files", "git rev-parse",
+		"git clone", "git init", "git add", "git commit", "git checkout",
+		"git switch", "git merge", "git pull", "git push", "git stash", "git tag",
 
 		// File operations (safe)
 		"ls", "cat", "head", "tail", "wc", "find", "grep",
@@ -364,8 +366,9 @@ func (e *ShellExecutor) fileExists(filename string) bool {
 
 // GitOperation runs a git operation (with restrictions)
 func (e *ShellExecutor) GitOperation(ctx context.Context, operation string) (*CommandResult, error) {
-	// Only allow specific git operations
+	// Allow specific git operations (expanded for full workflow support)
 	allowedGitOps := map[string]bool{
+		// Read operations
 		"status":    true,
 		"diff":      true,
 		"log":       true,
@@ -375,10 +378,18 @@ func (e *ShellExecutor) GitOperation(ctx context.Context, operation string) (*Co
 		"fetch":     true,
 		"ls-files":  true,
 		"rev-parse": true,
-		"stash":     true,
+		// Write operations (for coding agent workflow)
+		"clone":     true,
+		"init":      true,
 		"add":       true,
 		"commit":    true,
 		"checkout":  true,
+		"switch":    true,
+		"merge":     true,
+		"pull":      true,
+		"push":      true,
+		"stash":     true,
+		"tag":       true,
 	}
 
 	// Parse the operation
