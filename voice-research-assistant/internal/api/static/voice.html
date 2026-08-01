@@ -1,0 +1,1706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Friday</title>
+<script src="/static/three.min.js"></script>
+<style>
+/* ─── reset ─── */
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --bg:    #07071a;
+  --sp:    #1db954;
+  --gh:    #bf5af2;
+  --sys:   #64d2ff;
+  --gm:    #ff6961;
+  --op:    #ff9f0a;
+  --ins:   #ffd60a;
+  --glass: rgba(10,10,26,.68);
+  --bdr:   rgba(255,255,255,.06);
+  --r:     20px;
+  --text:  #ddd8f8;
+  --muted: rgba(200,190,240,.38);
+}
+
+html, body {
+  width:100%; height:100%; overflow:hidden;
+  background: var(--bg);
+  background-image:
+    radial-gradient(ellipse 100% 55% at 50% -8%, rgba(88,28,255,.22) 0%, transparent 60%),
+    radial-gradient(ellipse 45% 35% at 8%  98%, rgba(29,185,84,.06) 0%, transparent 50%),
+    radial-gradient(ellipse 45% 35% at 92% 98%, rgba(100,80,255,.07) 0%, transparent 50%);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  color: var(--text);
+}
+
+/* ─── three-column dashboard grid ─── */
+.dashboard {
+  width:100vw; height:100vh;
+  display:grid;
+  grid-template-columns: 280px 1fr 268px;
+  gap:16px;
+  padding:16px;
+}
+.col { display:flex; flex-direction:column; gap:13px; min-height:0; overflow:hidden; }
+
+/* ─── glass card base ─── */
+.card {
+  background: var(--glass);
+  backdrop-filter: blur(32px) saturate(1.8);
+  -webkit-backdrop-filter: blur(32px) saturate(1.8);
+  border: 1px solid var(--bdr);
+  border-radius: var(--r);
+  box-shadow: 0 8px 32px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.04) inset;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  transition: border-color .2s, box-shadow .2s, transform .2s;
+  flex-shrink: 0;
+}
+.card:hover {
+  border-color: rgba(255,255,255,.11);
+  box-shadow: 0 14px 44px rgba(0,0,0,.6), 0 0 0 1px var(--ca20,rgba(255,255,255,.08));
+  transform: translateY(-2px);
+}
+.card::before {
+  content:'';
+  position:absolute; top:0; left:0; right:0; height:2.5px;
+  background: var(--ca, #fff);
+  border-radius: var(--r) var(--r) 0 0;
+}
+
+.card-head {
+  display:flex; align-items:center; gap:7px;
+  padding:13px 15px 0; margin-bottom:10px;
+}
+.c-icon { font-size:13px; }
+.c-name {
+  font-size:10px; font-weight:700; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--ca);
+}
+.c-ts { margin-left:auto; font-size:9px; color:rgba(255,255,255,.18); }
+.c-body { padding:0 15px 10px; }
+.voice-hint {
+  padding:7px 15px 11px;
+  border-top:1px solid rgba(255,255,255,.04);
+  font-size:9px; color:rgba(255,255,255,.2); line-height:1.65;
+}
+.voice-hint b { color:var(--ca); opacity:.8; font-weight:600; }
+
+
+/* ══ LEFT — SPOTIFY ══ */
+.card-sp { --ca:var(--sp); --ca20:rgba(29,185,84,.15); flex:1; display:flex; flex-direction:column; }
+.album-wrap {
+  position:relative; overflow:hidden;
+  width:100%; aspect-ratio:1; flex-shrink:0;
+}
+.album-bg {
+  position:absolute; inset:0;
+  background: linear-gradient(135deg,#0d2318,#1a3420,#0a1f14);
+  transition: background .8s;
+}
+.album-art {
+  position:absolute; inset:0;
+  background-size:cover; background-position:center;
+  transition: opacity .5s;
+}
+.eq-wrap {
+  position:absolute; inset:0;
+  display:flex; align-items:center; justify-content:center;
+  transition: opacity .5s;
+}
+.eq { display:flex; gap:5px; align-items:flex-end; height:44px; }
+.eq-bar {
+  width:5px; border-radius:3px;
+  background: var(--sp);
+  animation: eq var(--d,.8s) ease-in-out infinite alternate;
+}
+@keyframes eq { from{height:6px} to{height:var(--h,24px)} }
+.eq-bar:nth-child(1){--d:.7s;--h:28px}
+.eq-bar:nth-child(2){--d:.5s;--h:44px}
+.eq-bar:nth-child(3){--d:.9s;--h:20px}
+.eq-bar:nth-child(4){--d:.6s;--h:36px}
+.eq-bar:nth-child(5){--d:.8s;--h:14px}
+.eq-bar:nth-child(6){--d:.4s;--h:32px}
+.eq-bar:nth-child(7){--d:.7s;--h:22px}
+.album-label {
+  position:absolute; bottom:0; left:0; right:0;
+  padding:32px 14px 12px;
+  background: linear-gradient(to top, rgba(7,7,26,.92) 0%, transparent 100%);
+}
+.sp-track  { font-size:15px; font-weight:700; color:#fff; }
+.sp-artist { font-size:11px; color:rgba(255,255,255,.42); margin-top:2px; }
+.sp-controls { padding:10px 15px 4px; }
+.sp-prog { height:3px; background:rgba(255,255,255,.1); border-radius:3px; overflow:hidden; }
+.sp-prog-fill { height:100%; background:var(--sp); border-radius:3px; transition:width .5s; }
+.sp-times { display:flex; justify-content:space-between; font-size:9px; color:var(--muted); margin:4px 0 10px; }
+.sp-btns { display:flex; align-items:center; justify-content:space-between; }
+.sp-btns span { font-size:17px; cursor:pointer; color:rgba(255,255,255,.38); transition:color .15s; }
+.sp-btns span:hover { color:#fff; }
+.sp-play {
+  width:36px; height:36px; border-radius:50%;
+  background:var(--sp); display:grid; place-items:center;
+  font-size:14px; cursor:pointer; color:#000; font-weight:900;
+  box-shadow:0 0 16px rgba(29,185,84,.4);
+  transition:transform .15s, box-shadow .15s;
+}
+.sp-play:hover { transform:scale(1.1); box-shadow:0 0 24px rgba(29,185,84,.65); }
+
+/* ══ LEFT — SYSTEM ══ */
+.card-sys { --ca:var(--sys); --ca20:rgba(100,210,255,.15); }
+.bar-row { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+.bar-lbl { width:32px; font-size:10px; color:var(--muted); }
+.bar-track { flex:1; height:4px; background:rgba(255,255,255,.07); border-radius:4px; overflow:hidden; }
+.bar-fill { height:100%; border-radius:4px; background:var(--ca); opacity:.8; transition:width .6s; }
+.bar-val { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; width:36px; text-align:right; }
+.uptime-txt { font-size:9.5px; color:rgba(255,255,255,.18); padding-top:2px; }
+
+
+/* ══ CENTRE ══ */
+.col-center {
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  gap:14px; position:relative; overflow:visible;
+}
+.orb-glow {
+  position:absolute; width:360px; height:360px; border-radius:50%;
+  background:radial-gradient(circle,rgba(120,70,255,.16) 0%,transparent 70%);
+  pointer-events:none; z-index:0;
+}
+#friday-canvas {
+  display:block;
+  width:300px; height:300px;
+  position:relative; z-index:1;
+  flex-shrink:0;
+}
+.state-area {
+  text-align:center; z-index:1; flex-shrink:0;
+}
+.state-label {
+  font-size:.95rem; font-weight:400;
+  letter-spacing:.12em; transition:color .5s;
+}
+.state-hint { font-size:.65rem; margin-top:5px; letter-spacing:.06em; }
+.clap-hint  { font-size:.58rem; color:rgba(255,255,255,.12); letter-spacing:.08em; margin-top:6px; text-transform:uppercase; }
+
+/* state colours */
+body.s-sleeping  .state-label { color:#282854; }
+body.s-waking    .state-label { color:#8060d0; }
+body.s-listening .state-label { color:#20a060; }
+body.s-thinking  .state-label { color:#c07020; }
+body.s-speaking  .state-label { color:#2060d0; }
+body.s-sleeping  .state-hint  { color:#16163a; }
+body.s-waking    .state-hint  { color:#4030a0; }
+body.s-listening .state-hint  { color:#106030; }
+body.s-thinking  .state-hint  { color:#804010; }
+body.s-speaking  .state-hint  { color:#1040a0; }
+
+/* insights strip */
+.insights-strip {
+  background:rgba(255,214,10,.05);
+  border:1px solid rgba(255,214,10,.12);
+  border-radius:14px;
+  padding:9px 16px; max-width:260px;
+  font-size:10px; color:rgba(255,214,10,.55);
+  text-align:center; line-height:1.55;
+  cursor:pointer; transition:border-color .2s, background .2s;
+  z-index:1; flex-shrink:0;
+}
+.insights-strip:hover { background:rgba(255,214,10,.09); border-color:rgba(255,214,10,.22); }
+.insights-strip b { color:rgba(255,214,10,.85); font-weight:600; }
+.insights-strip.hidden { display:none; }
+
+/* chat input dock — always visible at the bottom, type or tap the mic */
+.chat-dock {
+  position:fixed; left:50%; bottom:20px; transform:translateX(-50%);
+  z-index:50; display:flex; align-items:center; gap:8px;
+  width:min(560px, calc(100vw - 32px));
+  background:var(--glass);
+  backdrop-filter:blur(32px) saturate(1.8); -webkit-backdrop-filter:blur(32px) saturate(1.8);
+  border:1px solid var(--bdr); border-radius:999px;
+  padding:8px 8px 8px 20px;
+  box-shadow:0 8px 32px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.04) inset;
+}
+.chat-dock input {
+  flex:1; min-width:0; background:transparent; border:none; outline:none;
+  color:var(--text); font-size:.88rem;
+}
+.chat-dock input::placeholder { color:rgba(255,255,255,.25); }
+.chat-dock input:disabled { opacity:.4; }
+.chat-dock .dock-btn {
+  flex-shrink:0; width:38px; height:38px; border-radius:50%;
+  border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.05);
+  color:rgba(255,255,255,.55); font-size:15px; cursor:pointer;
+  display:grid; place-items:center; transition:all .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-dock .dock-btn:hover:not(:disabled) { background:rgba(255,255,255,.1); color:var(--text); }
+.chat-dock .dock-btn:disabled { opacity:.35; cursor:default; }
+.chat-dock .dock-mic.listening {
+  background: linear-gradient(135deg, rgba(20,160,80,.4), rgba(10,100,50,.45));
+  border-color: rgba(50,200,100,.5);
+  box-shadow: 0 0 16px rgba(30,185,84,.4);
+  animation: mic-pulse 1s ease-in-out infinite;
+}
+@keyframes mic-pulse {
+  0%,100%{ box-shadow: 0 0 16px rgba(30,185,84,.4); }
+  50%{ box-shadow: 0 0 28px rgba(30,185,84,.7); }
+}
+
+
+/* ══ RIGHT — GITHUB ══ */
+.card-gh { --ca:var(--gh); --ca20:rgba(191,90,242,.15); }
+.stat-row { display:flex; gap:16px; margin-bottom:10px; }
+.stat .n { font-size:22px; font-weight:700; color:var(--ca); line-height:1; }
+.stat .l { font-size:9px; color:rgba(255,255,255,.2); text-transform:uppercase; letter-spacing:.07em; margin-top:2px; }
+.list-item {
+  display:flex; align-items:center; gap:7px;
+  padding:4.5px 0; border-bottom:1px solid rgba(255,255,255,.04);
+  font-size:10.5px; color:rgba(210,200,240,.62); line-height:1.3;
+}
+.list-item:last-child { border-bottom:none; }
+.dot { width:6px; height:6px; border-radius:50%; background:var(--ca); flex-shrink:0; }
+.badge {
+  margin-left:auto; font-size:8.5px; padding:2px 6px; border-radius:5px;
+  white-space:nowrap; flex-shrink:0;
+  background:rgba(191,90,242,.12); color:var(--gh);
+}
+.badge-issue { background:rgba(100,210,255,.1); color:var(--sys); }
+
+/* ══ RIGHT — OPENPROJECT ══ */
+.card-op { --ca:var(--op); --ca20:rgba(255,159,10,.15); }
+.op-item {
+  display:flex; align-items:center; gap:7px;
+  padding:4.5px 0; border-bottom:1px solid rgba(255,255,255,.04);
+  font-size:10.5px; color:rgba(210,200,235,.62);
+}
+.op-item:last-child { border-bottom:none; }
+.op-due {
+  margin-left:auto; font-size:8.5px; padding:2px 6px; border-radius:5px; white-space:nowrap; flex-shrink:0;
+}
+.d-today { background:rgba(255,105,97,.15); color:#ff6961; }
+.d-soon  { background:rgba(255,159,10,.12); color:#ff9f0a; }
+.d-ok    { background:rgba(90,205,80,.1);   color:#5dd555; }
+
+/* ══ RIGHT — GAMING ══ */
+.card-gm { --ca:var(--gm); --ca20:rgba(255,105,97,.15); flex:1; }
+.gm-hero {
+  position:relative; overflow:hidden; height:72px;
+  background:linear-gradient(135deg,#180808,#1e0e18,#0c1420);
+}
+.gm-bg {
+  position:absolute; inset:0;
+  background:
+    radial-gradient(ellipse 70% 100% at 65% 50%, rgba(255,80,60,.2) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 80% at 20% 50%, rgba(255,140,50,.09) 0%, transparent 50%);
+}
+.gm-name {
+  position:absolute; bottom:8px; left:14px;
+  font-size:13px; font-weight:700; color:#ffe0de;
+  text-shadow:0 1px 8px rgba(0,0,0,.8);
+}
+.gm-live {
+  position:absolute; top:9px; right:12px;
+  display:flex; align-items:center; gap:5px;
+  background:rgba(0,0,0,.4); border:1px solid rgba(255,105,97,.3);
+  border-radius:8px; padding:3px 8px;
+  font-size:9px; color:rgba(255,200,195,.65);
+}
+.live-dot {
+  width:6px; height:6px; border-radius:50%;
+  background:#ff6961; box-shadow:0 0 6px #ff6961;
+  animation:blink 1.4s infinite;
+}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.12}}
+.gm-stats { display:flex; gap:16px; padding:10px 15px 4px; }
+.gm-stat .n { font-size:18px; font-weight:700; color:var(--ca); line-height:1; }
+.gm-stat .l { font-size:9px; color:rgba(255,255,255,.2); text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
+
+
+/* ══ NEWS WIDGET ══ */
+.card-news { --ca:#ff375f; --ca20:rgba(255,55,95,.15); }
+.news-item {
+  display:flex; align-items:flex-start; gap:7px;
+  padding:5px 0; border-bottom:1px solid rgba(255,255,255,.04);
+  font-size:10.5px; color:rgba(215,205,240,.65); line-height:1.35;
+  cursor:pointer; transition:color .15s;
+}
+.news-item:hover { color:rgba(255,255,255,.9); }
+.news-item:last-child { border-bottom:none; }
+.news-dot { width:5px; height:5px; border-radius:50%; background:var(--ca); flex-shrink:0; margin-top:4px; }
+.news-source { font-size:8.5px; color:var(--ca); opacity:.7; margin-left:auto; white-space:nowrap; flex-shrink:0; padding-left:6px; }
+
+/* ══ REMINDER TOAST ══ */
+#reminder-toast {
+  display:none; position:fixed; top:14px; left:50%; transform:translateX(-50%);
+  background:rgba(6,4,18,.94); border:1px solid rgba(160,80,255,.25); border-radius:14px;
+  padding:13px 17px; max-width:440px; width:calc(100% - 40px);
+  box-shadow:0 4px 40px rgba(0,0,0,.6); z-index:1000;
+  animation:toastIn .3s cubic-bezier(.34,1.56,.64,1);
+}
+#reminder-toast.show { display:flex; gap:11px; align-items:flex-start; }
+@keyframes toastIn {
+  from{opacity:0;transform:translateX(-50%) translateY(-8px)}
+  to  {opacity:1;transform:translateX(-50%) translateY(0)}
+}
+.toast-icon { font-size:1.2rem; flex-shrink:0; }
+.toast-body { flex:1; }
+.toast-title { font-size:.66rem; color:#9060c0; font-weight:700; margin-bottom:3px; letter-spacing:.08em; }
+.toast-msg   { font-size:.83rem; color:#c090e0; line-height:1.4; }
+.toast-time  { font-size:.63rem; color:#30104a; margin-top:2px; }
+.toast-dismiss {
+  background:none; border:1px solid rgba(160,80,255,.2); border-radius:6px;
+  color:#6030a0; font-size:.68rem; padding:3px 9px; cursor:pointer; transition:all .15s;
+}
+.toast-dismiss:hover { background:rgba(160,80,255,.1); color:#b070e0; }
+
+
+@media (max-width: 768px) {
+  .chat-dock { bottom: 12px; }
+  .dashboard {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow-y: auto; overflow-x: hidden;
+    height: auto; min-height: 100vh;
+    padding: 12px;
+    gap: 12px;
+  }
+  .col { display: contents; }
+  .col-center {
+    order: -1;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 0 8px;
+  }
+  #friday-canvas { width: 220px !important; height: 220px !important; }
+  .card { flex: none !important; }
+  .card-sp .album-wrap { aspect-ratio: 16/9; }
+}
+
+/* ══ MODALS ══ */
+.overlay {
+  position:fixed; inset:0;
+  background:rgba(4,4,18,.6);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  display:grid; place-items:center;
+  z-index:200;
+  opacity:0; pointer-events:none;
+  transition:opacity .26s;
+}
+.overlay.show { opacity:1; pointer-events:auto; }
+.modal {
+  background:rgba(10,10,25,.9);
+  backdrop-filter:blur(44px) saturate(2);
+  -webkit-backdrop-filter:blur(44px) saturate(2);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:26px; width:420px; max-height:82vh;
+  overflow-y:auto;
+  box-shadow:0 32px 80px rgba(0,0,0,.75);
+  overflow:hidden;
+  transform:scale(.94) translateY(10px);
+  transition:transform .28s cubic-bezier(.34,1.56,.64,1);
+  position:relative;
+}
+.modal::before {
+  content:'';
+  position:absolute; top:0; left:0; right:0; height:3px;
+  background:var(--ma,#fff);
+}
+.overlay.show .modal { transform:scale(1) translateY(0); }
+.modal-head {
+  display:flex; align-items:center; gap:10px;
+  padding:20px 20px 14px; position:sticky; top:0;
+  background:rgba(10,10,25,.95); z-index:2;
+}
+.modal-head h2 { font-size:15px; font-weight:700; color:#eeeaff; flex:1; }
+.close-btn {
+  width:28px; height:28px; border-radius:50%;
+  background:rgba(255,255,255,.06); border:none; color:rgba(255,255,255,.35);
+  cursor:pointer; font-size:13px; display:grid; place-items:center;
+  transition:background .15s, color .15s;
+}
+.close-btn:hover { background:rgba(255,255,255,.12); color:#fff; }
+.modal-body { padding:0 16px 18px; }
+.m-row {
+  display:flex; align-items:center; gap:12px;
+  padding:10px 10px; border-radius:14px;
+  cursor:pointer; transition:background .15s; margin-bottom:3px;
+}
+.m-row:hover { background:rgba(255,255,255,.05); }
+.m-thumb {
+  width:44px; height:44px; border-radius:12px;
+  background:rgba(255,255,255,.06);
+  display:grid; place-items:center; font-size:18px; flex-shrink:0;
+}
+.m-info { flex:1; min-width:0; }
+.m-name { font-size:13px; font-weight:600; color:#eeeaff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.m-sub  { font-size:10px; color:rgba(255,255,255,.28); margin-top:2px; }
+.m-arrow { font-size:12px; color:rgba(255,255,255,.2); flex-shrink:0; }
+.m-divider {
+  font-size:9px; color:rgba(255,255,255,.18);
+  text-transform:uppercase; letter-spacing:.1em;
+  padding:8px 10px 5px; margin-top:4px;
+}
+.modal-hint {
+  margin:10px 10px 2px; padding:10px 14px;
+  background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.06);
+  border-radius:12px; font-size:9.5px; color:rgba(255,255,255,.28); line-height:1.7;
+}
+.modal-hint b { color:var(--ma); opacity:.9; font-weight:600; }
+</style>
+</head>
+<body class="s-sleeping">
+
+<!-- ══ REMINDER TOAST ══ -->
+<div id="reminder-toast">
+  <div class="toast-icon">⏰</div>
+  <div class="toast-body">
+    <div class="toast-title">FRIDAY REMINDER</div>
+    <div class="toast-msg"  id="toast-msg"></div>
+    <div class="toast-time" id="toast-time"></div>
+  </div>
+  <button class="toast-dismiss" onclick="dismissToast()">Dismiss</button>
+</div>
+
+<!-- ══ DASHBOARD GRID ══ -->
+<div class="dashboard">
+
+  <!-- ─── LEFT ─── -->
+  <div class="col">
+
+    <!-- SPOTIFY -->
+    <div class="card card-sp" onclick="openModal('sp')">
+      <div class="card-head">
+        <span class="c-icon">🎧</span>
+        <span class="c-name">Spotify</span>
+        <span class="c-ts" id="sp-status">—</span>
+      </div>
+      <div class="album-wrap" id="sp-album-wrap">
+        <div class="album-bg" id="sp-album-bg"></div>
+        <div class="album-art" id="sp-album-art"></div>
+        <div class="eq-wrap" id="sp-eq">
+          <div class="eq">
+            <div class="eq-bar"></div><div class="eq-bar"></div>
+            <div class="eq-bar"></div><div class="eq-bar"></div>
+            <div class="eq-bar"></div><div class="eq-bar"></div>
+            <div class="eq-bar"></div>
+          </div>
+        </div>
+        <div class="album-label">
+          <div class="sp-track"  id="sp-track">Not connected</div>
+          <div class="sp-artist" id="sp-artist">Configure SPOTIFY_CLIENT_ID in .env</div>
+        </div>
+      </div>
+      <div class="sp-controls">
+        <div class="sp-prog"><div class="sp-prog-fill" id="sp-prog" style="width:0%"></div></div>
+        <div class="sp-times"><span id="sp-pos">—</span><span id="sp-dur">—</span></div>
+        <div class="sp-btns">
+          <span onclick="spCmd('previous');event.stopPropagation()">⏮</span>
+          <div class="sp-play" id="sp-play-btn" onclick="spToggle();event.stopPropagation()">▶</div>
+          <span onclick="spCmd('next');event.stopPropagation()">⏭</span>
+          <span style="font-size:13px">🔊</span>
+        </div>
+      </div>
+      <div class="voice-hint">Say: <b>"open playlist"</b> · <b>"next track"</b> · <b>"play [song name]"</b></div>
+    </div>
+
+    <!-- NEWS -->
+    <div class="card card-news" onclick="openModal('news')">
+      <div class="card-head">
+        <span class="c-icon">📰</span>
+        <span class="c-name">News</span>
+        <span class="c-ts" id="news-ts">↻</span>
+      </div>
+      <div class="c-body" id="news-list">
+        <div class="news-item" style="color:rgba(255,255,255,.2)">Loading headlines…</div>
+      </div>
+      <div class="voice-hint">Say: <b>"what's in the news"</b> · <b>"top stories"</b> · <b>"latest tech news"</b></div>
+    </div>
+
+    <!-- SYSTEM -->
+    <div class="card card-sys" onclick="openModal('sys')">
+      <div class="card-head">
+        <span class="c-icon">💻</span>
+        <span class="c-name">System</span>
+        <span class="c-ts" id="sys-ts">—</span>
+      </div>
+      <div class="c-body">
+        <div class="bar-row">
+          <span class="bar-lbl">CPU</span>
+          <div class="bar-track"><div class="bar-fill" id="sys-cpu-bar" style="width:0%"></div></div>
+          <span class="bar-val" id="sys-cpu-val">—</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-lbl">RAM</span>
+          <div class="bar-track"><div class="bar-fill" id="sys-ram-bar" style="width:0%"></div></div>
+          <span class="bar-val" id="sys-ram-val">—</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-lbl">Disk</span>
+          <div class="bar-track"><div class="bar-fill" id="sys-disk-bar" style="width:0%"></div></div>
+          <span class="bar-val" id="sys-disk-val">—</span>
+        </div>
+        <div class="uptime-txt" id="sys-uptime">↑ uptime —</div>
+      </div>
+      <div class="voice-hint">Say: <b>"system status"</b> · <b>"top processes"</b> · <b>"is my mac slow"</b></div>
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- ─── CENTRE ─── -->
+  <div class="col col-center">
+    <div class="orb-glow"></div>
+    <canvas id="friday-canvas"></canvas>
+    <div class="state-area">
+      <div class="state-label" id="state-label">Initialising</div>
+      <div class="state-hint"  id="state-hint">Please wait</div>
+      <div class="clap-hint"   id="clap-hint"></div>
+    </div>
+    <div class="insights-strip hidden" id="insights-strip" onclick="speakInsight()">
+      <b>Friday suggests:</b> loading…
+    </div>
+  </div>
+
+  <!-- ─── RIGHT ─── -->
+  <div class="col">
+
+    <!-- GITHUB -->
+    <div class="card card-gh" onclick="openModal('gh')">
+      <div class="card-head">
+        <span class="c-icon">🐙</span>
+        <span class="c-name">GitHub</span>
+        <span class="c-ts" id="gh-ts">—</span>
+      </div>
+      <div class="c-body">
+        <div class="stat-row">
+          <div class="stat"><div class="n" id="gh-prs">—</div><div class="l">PRs</div></div>
+          <div class="stat"><div class="n" id="gh-issues">—</div><div class="l">Issues</div></div>
+          <div class="stat"><div class="n" id="gh-stars">—</div><div class="l">Stars</div></div>
+        </div>
+        <div id="gh-list">
+          <div class="list-item" style="color:rgba(255,255,255,.18)">Configure GITHUB_TOKEN in .env</div>
+        </div>
+      </div>
+      <div class="voice-hint">Say: <b>"my pull requests"</b> · <b>"open issues"</b> · <b>"latest commits"</b></div>
+    </div>
+
+    <!-- OPENPROJECT -->
+    <div class="card card-op" onclick="openModal('op')">
+      <div class="card-head">
+        <span class="c-icon">📋</span>
+        <span class="c-name">OpenProject</span>
+        <span class="c-ts" id="op-ts">—</span>
+      </div>
+      <div class="c-body">
+        <div class="stat-row">
+          <div class="stat"><div class="n" id="op-open">—</div><div class="l">Open</div></div>
+          <div class="stat"><div class="n" id="op-due">—</div><div class="l">Due</div></div>
+          <div class="stat"><div class="n" id="op-mine">—</div><div class="l">Mine</div></div>
+        </div>
+        <div id="op-list">
+          <div class="list-item" style="color:rgba(255,255,255,.18)">Configure OPENPROJECT_URL in .env</div>
+        </div>
+      </div>
+      <div class="voice-hint">Say: <b>"my tickets"</b> · <b>"what's due today"</b> · <b>"create a task"</b></div>
+    </div>
+
+    <!-- GAMING -->
+    <div class="card card-gm" onclick="openModal('gm')" style="flex:1">
+      <div class="card-head">
+        <span class="c-icon">🎮</span>
+        <span class="c-name">Gaming</span>
+      </div>
+      <div class="gm-hero">
+        <div class="gm-bg"></div>
+        <div class="gm-name" id="gm-name">Not connected</div>
+        <div class="gm-live" id="gm-live" style="display:none">
+          <div class="live-dot"></div>LIVE
+        </div>
+      </div>
+      <div class="gm-stats">
+        <div class="gm-stat"><div class="n" id="gm-session">—</div><div class="l">Session</div></div>
+        <div class="gm-stat"><div class="n" id="gm-today">—</div><div class="l">Today</div></div>
+        <div class="gm-stat"><div class="n" id="gm-total">—</div><div class="l">Total</div></div>
+      </div>
+      <div class="voice-hint">Say: <b>"my game library"</b> · <b>"how long today"</b> · <b>"end session"</b></div>
+    </div>
+
+  </div><!-- /right -->
+
+</div><!-- /dashboard -->
+
+<!-- ── chat input dock — always visible, type or tap the mic ── -->
+<div class="chat-dock">
+  <button class="dock-btn dock-mic" id="mic-btn" onclick="onMicBtn()" title="Tap to speak">🎤</button>
+  <input id="text-input" type="text" placeholder="Type a message…"
+         disabled onkeydown="if(event.key==='Enter')sendTyped()" />
+  <button class="dock-btn" id="send-btn" onclick="sendTyped()" disabled title="Send">➤</button>
+</div>
+
+<!-- ══ MODALS ══ -->
+
+<!-- Spotify playlists -->
+<div class="overlay" id="ov-sp" onclick="closeBg(event,'ov-sp')">
+  <div class="modal" style="--ma:var(--sp)">
+    <div class="modal-head">
+      <span style="font-size:18px">🎧</span>
+      <h2>Playlists</h2>
+      <button class="close-btn" onclick="closeModal('ov-sp')">✕</button>
+    </div>
+    <div class="modal-body" id="sp-modal-body">
+      <div class="list-item" style="color:rgba(255,255,255,.3);padding:12px 10px">Loading playlists…</div>
+    </div>
+  </div>
+</div>
+
+<!-- News -->
+<div class="overlay" id="ov-news" onclick="closeBg(event,'ov-news')">
+  <div class="modal" style="--ma:#ff375f">
+    <div class="modal-head">
+      <span style="font-size:18px">📰</span>
+      <h2>Top Headlines</h2>
+      <button class="close-btn" onclick="closeModal('ov-news')">✕</button>
+    </div>
+    <div class="modal-body" id="news-modal-body">
+      <div style="padding:12px;color:rgba(255,255,255,.3);font-size:11px">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<!-- GitHub -->
+<div class="overlay" id="ov-gh" onclick="closeBg(event,'ov-gh')">
+  <div class="modal" style="--ma:var(--gh)">
+    <div class="modal-head">
+      <span style="font-size:18px">🐙</span>
+      <h2>GitHub</h2>
+      <button class="close-btn" onclick="closeModal('ov-gh')">✕</button>
+    </div>
+    <div class="modal-body" id="gh-modal-body">
+      <div class="list-item" style="color:rgba(255,255,255,.3);padding:12px 10px">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<!-- System processes -->
+<div class="overlay" id="ov-sys" onclick="closeBg(event,'ov-sys')">
+  <div class="modal" style="--ma:var(--sys)">
+    <div class="modal-head">
+      <span style="font-size:18px">💻</span>
+      <h2>Top Processes</h2>
+      <button class="close-btn" onclick="closeModal('ov-sys')">✕</button>
+    </div>
+    <div class="modal-body" id="sys-modal-body">
+      <div class="list-item" style="color:rgba(255,255,255,.3);padding:12px 10px">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<!-- Gaming library -->
+<div class="overlay" id="ov-gm" onclick="closeBg(event,'ov-gm')">
+  <div class="modal" style="--ma:var(--gm)">
+    <div class="modal-head">
+      <span style="font-size:18px">🎮</span>
+      <h2>Game Library</h2>
+      <button class="close-btn" onclick="closeModal('ov-gm')">✕</button>
+    </div>
+    <div class="modal-body" id="gm-modal-body">
+      <div class="list-item" style="color:rgba(255,255,255,.3);padding:12px 10px">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<!-- OpenProject tasks -->
+<div class="overlay" id="ov-op" onclick="closeBg(event,'ov-op')">
+  <div class="modal" style="--ma:var(--op)">
+    <div class="modal-head">
+      <span style="font-size:18px">📋</span>
+      <h2>My Tasks</h2>
+      <button class="close-btn" onclick="closeModal('ov-op')">✕</button>
+    </div>
+    <div class="modal-body" id="op-modal-body">
+      <div class="list-item" style="color:rgba(255,255,255,.3);padding:12px 10px">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════
+//  THREE.JS — C-shaped wireframe tube
+// ═══════════════════════════════════════
+
+const TUBE_SEGS   = 130;
+const RADIAL_SEGS = 20;
+const TUBE_R      = 0.155;
+
+let threeScene, threeCamera, threeRenderer, threeClock;
+let tubeGroup, glowGroup;
+let vizAnalyser = null, vizDataArray = null;
+
+class CSCurve extends THREE.Curve {
+  getPoint(t) {
+    const a = (t - 0.5) * Math.PI * 1.60;
+    const r = 1.0 + 0.04 * Math.sin(t * Math.PI * 3.5);
+    const z = Math.sin(t * Math.PI) * 0.30 + Math.cos(t * Math.PI * 2) * 0.04;
+    return new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, z);
+  }
+}
+
+function buildTube() {
+  tubeGroup = new THREE.Group();
+  glowGroup = new THREE.Group();
+  const curve  = new CSCurve();
+  const pts    = curve.getPoints(TUBE_SEGS);
+  const frames = curve.computeFrenetFrames(TUBE_SEGS, false);
+
+  for (let i = 0; i <= TUBE_SEGS; i++) {
+    const t  = i / TUBE_SEGS;
+    const pt = pts[i];
+    const n  = frames.normals[i];
+    const b  = frames.binormals[i];
+    const hue = 0.62 - t * 0.18;
+    const col = new THREE.Color().setHSL(hue, 1.0, 0.55);
+
+    const pos = [], posG = [];
+    for (let j = 0; j <= RADIAL_SEGS; j++) {
+      const a = (j / RADIAL_SEGS) * Math.PI * 2;
+      const cos = Math.cos(a), sin = Math.sin(a);
+      const rx = cos*n.x + sin*b.x, ry = cos*n.y + sin*b.y, rz = cos*n.z + sin*b.z;
+      pos.push(pt.x+TUBE_R*rx,       pt.y+TUBE_R*ry,       pt.z+TUBE_R*rz);
+      posG.push(pt.x+TUBE_R*2.6*rx, pt.y+TUBE_R*2.6*ry, pt.z+TUBE_R*2.6*rz);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    tubeGroup.add(new THREE.LineLoop(geo, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.72 })));
+
+    const geoG = new THREE.BufferGeometry();
+    geoG.setAttribute('position', new THREE.Float32BufferAttribute(posG, 3));
+    glowGroup.add(new THREE.LineLoop(geoG, new THREE.LineBasicMaterial({
+      color: col, transparent: true, opacity: 0.10,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })));
+  }
+
+  for (let j = 0; j < 8; j++) {
+    const a = (j / 8) * Math.PI * 2;
+    const spos = [];
+    for (let i = 0; i <= TUBE_SEGS; i++) {
+      const pt = pts[i]; const n = frames.normals[i]; const b = frames.binormals[i];
+      spos.push(pt.x+TUBE_R*(Math.cos(a)*n.x+Math.sin(a)*b.x),
+                pt.y+TUBE_R*(Math.cos(a)*n.y+Math.sin(a)*b.y),
+                pt.z+TUBE_R*(Math.cos(a)*n.z+Math.sin(a)*b.z));
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(spos, 3));
+    tubeGroup.add(new THREE.Line(sg, new THREE.LineBasicMaterial({ color: new THREE.Color().setHSL(0.54,0.9,0.45), transparent:true, opacity:0.25 })));
+  }
+
+  threeScene.add(tubeGroup);
+  threeScene.add(glowGroup);
+}
+
+function initThree() {
+  const canvas = document.getElementById('friday-canvas');
+  const W = canvas.clientWidth  || 300;
+  const H = canvas.clientHeight || 300;
+  threeScene  = new THREE.Scene();
+  threeCamera = new THREE.PerspectiveCamera(58, W/H, 0.1, 100);
+  threeCamera.position.set(0, 0, 3.6);
+  threeRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  threeRenderer.setSize(W, H, false);
+  threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  threeRenderer.setClearColor(0x000000, 0);
+  threeClock = new THREE.Clock();
+  buildTube();
+  threeTick();
+  window.addEventListener('resize', () => {
+    const W = canvas.clientWidth  || 300;
+    const H = canvas.clientHeight || 300;
+    threeCamera.aspect = W/H; threeCamera.updateProjectionMatrix();
+    threeRenderer.setSize(W, H, false);
+  });
+}
+
+const STATE_COLOR   = { sleeping:[0.62,0.80,0.18], waking:[0.72,0.90,0.55], listening:[0.38,0.90,0.48], thinking:[0.09,0.90,0.52], speaking:[0.57,1.00,0.58] };
+const STATE_OPACITY = { sleeping:0.22, waking:0.70, listening:0.60, thinking:0.65, speaking:0.85 };
+const STATE_SPEED   = { sleeping:0.12, waking:0.90, listening:0.25, thinking:1.10, speaking:0.35 };
+
+function getAudioLevel() {
+  if (!vizAnalyser || !vizDataArray) return 0;
+  vizAnalyser.getByteFrequencyData(vizDataArray);
+  let s = 0; for (let v of vizDataArray) s += v;
+  return s / (vizDataArray.length * 255);
+}
+
+function threeTick() {
+  requestAnimationFrame(threeTick);
+  const elapsed = threeClock.getElapsedTime();
+  const delta   = Math.min(threeClock.getDelta(), 0.05);
+  const level   = getAudioLevel();
+
+  const speed = (STATE_SPEED[state]||0.2) + level*1.8;
+  tubeGroup.rotation.y += speed * delta;
+  tubeGroup.rotation.x  = Math.sin(elapsed*0.35)*0.12;
+  glowGroup.rotation.copy(tubeGroup.rotation);
+
+  const baseScale = state==='sleeping' ? 0.88 : 1.0;
+  const tgtScale  = baseScale + (state==='speaking' ? level*0.28 : Math.sin(elapsed*1.4)*0.015);
+  tubeGroup.scale.setScalar(tubeGroup.scale.x + (tgtScale-tubeGroup.scale.x)*0.12);
+  glowGroup.scale.copy(tubeGroup.scale);
+
+  const [th,ts,tl] = STATE_COLOR[state]||[0.62,0.8,0.3];
+  const tOp = STATE_OPACITY[state]||0.4;
+  const ringCount = TUBE_SEGS+1;
+
+  for (let i = 0; i < tubeGroup.children.length; i++) {
+    const mat = tubeGroup.children[i].material;
+    if (!mat?.color) continue;
+    const t = (i%ringCount)/ringCount;
+    const hVar = state==='speaking' ? Math.sin(elapsed*8+t*6)*level*0.06 : 0;
+    const cur  = mat.color.getHSL({});
+    mat.color.setHSL(cur.h+(th-t*0.18+hVar-cur.h)*0.08, cur.s+(ts-cur.s)*0.08, cur.l+((tl+level*0.15)-cur.l)*0.08);
+    mat.opacity += (tOp-mat.opacity)*0.06;
+  }
+  const gOp = (STATE_OPACITY[state]||0.4)*0.14 + level*0.18;
+  for (const c of glowGroup.children) if (c.material) c.material.opacity += (gOp-c.material.opacity)*0.08;
+
+  threeRenderer.render(threeScene, threeCamera);
+}
+
+// ═══════════════════════════════════════
+//  STATE MACHINE
+// ═══════════════════════════════════════
+
+const STATE_LABELS = {
+  sleeping:  ['Sleeping',   'Clap to wake Friday'],
+  waking:    ['Waking up',  '…'],
+  listening: ['Listening',  'Speak your question'],
+  thinking:  ['Thinking',   'Searching and reasoning…'],
+  speaking:  ['Speaking',   'Friday is answering'],
+};
+
+let state = 'sleeping';
+function setState(s) {
+  state = s;
+  document.body.className = 's-' + s;
+  const [lbl, hint] = STATE_LABELS[s]||[s,''];
+  document.getElementById('state-label').textContent = lbl;
+  document.getElementById('state-hint').textContent  = hint;
+}
+
+// ═══════════════════════════════════════
+//  AUDIO / TTS
+// ═══════════════════════════════════════
+
+const API = '/v1/voice';
+let sessionId  = null;
+let audioCtx   = null;
+let currentSrc = null;
+let speakAbort = null;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    // fallback if called before unlockAudio (e.g. direct text input)
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+  if (!vizAnalyser) {
+    vizAnalyser = audioCtx.createAnalyser();
+    vizAnalyser.fftSize = 128;
+    vizAnalyser.smoothingTimeConstant = 0.82;
+    vizAnalyser.connect(audioCtx.destination);
+    vizDataArray = new Uint8Array(vizAnalyser.frequencyBinCount);
+  }
+}
+
+function stopSpeaking() {
+  if (speakAbort) { speakAbort.abort(); speakAbort = null; }
+  try { currentSrc?.stop(); } catch(e){} currentSrc = null;
+}
+
+function stripMd(t) {
+  return (t||'')
+    .replace(/\*\*(.+?)\*\*/g,'$1').replace(/\*(.+?)\*/g,'$1')
+    .replace(/^#{1,6}\s+/gm,'').replace(/`{1,3}[^`]*`{1,3}/g,'')
+    .replace(/\[([^\]]+)\]\([^\)]+\)/g,'$1')
+    .replace(/^\s*[-*+]\s+/gm,'').replace(/^\s*\d+\.\s+/gm,'')
+    .replace(/^[-*_]{3,}\s*$/gm,'').replace(/  +/g,' ').trim();
+}
+
+function splitChunks(text) {
+  const sents = text.match(/[^.!?\n]+[.!?\n]*/g)||[text];
+  const out=[]; let cur='';
+  for (const s of sents) {
+    if (cur.length+s.length > 230 && cur) { out.push(cur.trim()); cur=s; } else cur+=s;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out.length ? out : [text];
+}
+
+async function speak(text) {
+  text = stripMd(text);
+  if (!text||!audioCtx) return;
+  if (audioCtx.state==='suspended') await audioCtx.resume().catch(()=>{});
+  stopSpeaking();
+  const ctrl = new AbortController(); speakAbort = ctrl;
+  setState('speaking');
+  try {
+    for (const chunk of splitChunks(text)) {
+      if (ctrl.signal.aborted) break;
+      const r = await fetch('/v1/voice/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:chunk}),signal:ctrl.signal});
+      if (!r.ok||ctrl.signal.aborted) break;
+      const buf = await audioCtx.decodeAudioData(await r.arrayBuffer());
+      if (ctrl.signal.aborted) break;
+      await new Promise((res,rej) => {
+        currentSrc = audioCtx.createBufferSource();
+        currentSrc.buffer = buf;
+        currentSrc.connect(vizAnalyser);
+        currentSrc.onended = res;
+        currentSrc.start();
+        ctrl.signal.addEventListener('abort',()=>{ try{currentSrc?.stop();}catch(e){} rej(new DOMException('Aborted')); });
+      });
+    }
+  } catch(e) { if (e.name!=='AbortError') console.error('TTS:',e); }
+  if (!ctrl.signal.aborted) speakAbort = null;
+}
+
+// ═══════════════════════════════════════
+//  SESSION
+// ═══════════════════════════════════════
+
+async function initSession() {
+  ensureAudio();
+  setState('waking');
+  try {
+    const r = await fetch(`${API}/sessions`,{method:'POST'});
+    const d = await r.json();
+    if (d.error) throw new Error(d.error);
+    sessionId = d.session_id;
+    document.getElementById('text-input').disabled = false;
+    document.getElementById('send-btn').disabled   = false;
+    await speak(d.message);
+    setState('sleeping');
+    if (typeof RTCPeerConnection !== 'undefined') {
+      initWebRTC(sessionId).catch(e => console.warn('WebRTC init failed, using HTTP fallback:', e));
+    }
+    startClapDetector();
+    // Start polling widgets after session is established
+    pollAllWidgets();
+    setInterval(pollAllWidgets, 30000);
+    loadInsights();
+    setInterval(loadInsights, 300000);
+  } catch(e) {
+    setState('sleeping');
+    document.getElementById('state-hint').textContent = 'Could not reach server — refresh to retry';
+  }
+}
+
+// ═══════════════════════════════════════
+//  CLAP DETECTION
+// ═══════════════════════════════════════
+
+let clapActive=false, clapStream=null, clapFrame=null, clapCooldown=false, prevRMS=0;
+const CLAP_THRESH=0.26, CLAP_ONSET=0.16, CLAP_CD=2200;
+
+async function startClapDetector() {
+  if (clapActive) return;
+  try { clapStream = await navigator.mediaDevices.getUserMedia({audio:true,video:false}); }
+  catch(e) {
+    // No mic permission for clap detection — the dock's mic button still works via tap.
+    document.getElementById('clap-hint').textContent='';
+    document.getElementById('state-hint').textContent='Tap 🎤 to speak';
+    return;
+  }
+  ensureAudio();
+  const src = audioCtx.createMediaStreamSource(clapStream);
+  const ana = audioCtx.createAnalyser(); ana.fftSize=256; src.connect(ana);
+  clapActive=true; prevRMS=0;
+  document.getElementById('clap-hint').textContent='● clap detection active';
+  const buf = new Float32Array(ana.fftSize);
+  function tick() {
+    if (!clapActive) return;
+    clapFrame = requestAnimationFrame(tick);
+    ana.getFloatTimeDomainData(buf);
+    let s=0; for (let v of buf) s+=v*v;
+    const rms = Math.sqrt(s/buf.length);
+    if (!clapCooldown && state==='sleeping' && rms>CLAP_THRESH && (rms-prevRMS)>CLAP_ONSET) onClap();
+    prevRMS=rms;
+  }
+  tick();
+}
+
+function stopClapDetector() {
+  clapActive=false;
+  if (clapFrame) { cancelAnimationFrame(clapFrame); clapFrame=null; }
+  if (clapStream){ clapStream.getTracks().forEach(t=>t.stop()); clapStream=null; }
+  document.getElementById('clap-hint').textContent='';
+}
+
+// Mobile tap-to-speak handler
+async function onMicBtn() {
+  if (!sessionId) return;
+  const btn = document.getElementById('mic-btn');
+
+  if (state === 'listening') {
+    // Second tap while listening = cancel
+    setState('sleeping');
+    btn.classList.remove('listening');
+    startClapDetector();
+    return;
+  }
+
+  if (state !== 'sleeping') return;
+
+  btn.classList.add('listening');
+  stopSpeaking(); stopClapDetector();
+
+  // WebRTC path — server handles everything
+  if (rtcIsReady()) {
+    setState('listening');
+    document.getElementById('state-hint').textContent='Listening…';
+    return;
+  }
+
+  // HTTP path — request mic, record, transcribe
+  setState('waking'); await delay(200);
+  setState('listening');
+  document.getElementById('state-hint').textContent='Listening… tap again to cancel';
+
+  const wav = await recordUntilSilence(12);
+  btn.classList.remove('listening');
+
+  if (!wav) { setState('sleeping'); startClapDetector(); return; }
+
+  setState('thinking');
+  document.getElementById('state-hint').textContent='Thinking…';
+
+  const text = await transcribeBlob(wav);
+  if (!text || text.trim().length < 2) { setState('sleeping'); startClapDetector(); return; }
+
+  const answer = _pendingAnswer || await askText(text); _pendingAnswer = null;
+  if (answer) await speak(answer);
+  setState('sleeping');
+  startClapDetector();
+}
+
+function onClap() {
+  clapCooldown=true; setTimeout(()=>{ clapCooldown=false; },CLAP_CD);
+  wakeAndListen();
+}
+
+// ═══════════════════════════════════════
+//  WAKE → LISTEN → ANSWER LOOP
+// ═══════════════════════════════════════
+
+async function wakeAndListen() {
+  if (!sessionId||state!=='sleeping') return;
+  stopSpeaking(); stopClapDetector();
+  setState('waking'); await delay(300);
+
+  if (rtcIsReady()) {
+    setState('listening');
+    document.getElementById('state-hint').textContent = '● WebRTC active — speak now';
+    return;
+  }
+
+  setState('listening');
+  const wav = await recordUntilSilence(12);
+  if (!wav) { setState('sleeping'); startClapDetector(); return; }
+  setState('thinking');
+  const text = await transcribeBlob(wav);
+  if (!text||text.trim().length<2) { setState('sleeping'); startClapDetector(); return; }
+  const answer = _pendingAnswer||await askText(text); _pendingAnswer=null;
+  if (answer) await speak(answer);
+  await followUpLoop();
+}
+
+async function followUpLoop() {
+  while (true) {
+    setState('listening');
+    document.getElementById('state-hint').textContent='Follow-up or stay silent to sleep';
+    const wav = await recordUntilSilence(7);
+    if (!wav) break;
+    const text = await transcribeBlob(wav);
+    if (!text||text.trim().length<2) break;
+    const tl = text.toLowerCase();
+    if ((tl.includes('sleep')||tl.includes('bye')||tl.includes('goodnight'))&&tl.includes('friday')) break;
+    setState('thinking');
+    const answer = _pendingAnswer||await askText(text); _pendingAnswer=null;
+    if (answer) await speak(answer);
+  }
+  setState('sleeping'); startClapDetector();
+}
+
+// ═══════════════════════════════════════
+//  VAD RECORDING
+// ═══════════════════════════════════════
+
+const SPEAK_THRESH=0.016, SILENCE_THRESH=0.009, SILENCE_SEC=1.5;
+
+async function recordUntilSilence(maxWait=12) {
+  ensureAudio();
+  let stream; try { stream=await navigator.mediaDevices.getUserMedia({audio:true}); } catch(e){ return null; }
+  const src=audioCtx.createMediaStreamSource(stream);
+  const ana=audioCtx.createAnalyser(); ana.fftSize=256; src.connect(ana);
+  const mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/webm';
+  const mr=new MediaRecorder(stream,{mimeType:mime}); const chks=[];
+  mr.ondataavailable=e=>{ if(e.data.size>0) chks.push(e.data); };
+  const abuf=new Float32Array(ana.fftSize); const FMS=28;
+  function rms(){ ana.getFloatTimeDomainData(abuf); let s=0; for(let v of abuf)s+=v*v; return Math.sqrt(s/abuf.length); }
+  let found=false;
+  for(let i=0;i<Math.floor(maxWait*1000/FMS);i++){ await delay(FMS); if(rms()>SPEAK_THRESH){found=true;break;} }
+  if(!found){ stream.getTracks().forEach(t=>t.stop()); return null; }
+  mr.start(100); let silF=0; const silT=Math.floor(SILENCE_SEC*1000/FMS);
+  for(let i=0;i<Math.floor(30000/FMS);i++){ await delay(FMS); if(rms()<SILENCE_THRESH)silF++;else silF=0; if(silF>=silT)break; }
+  await new Promise(res=>{ mr.onstop=res; mr.stop(); });
+  stream.getTracks().forEach(t=>t.stop());
+  return chks.length ? new Blob(chks,{type:mime}) : null;
+}
+
+// ═══════════════════════════════════════
+//  TRANSCRIPTION + Q&A
+// ═══════════════════════════════════════
+
+let _pendingAnswer=null;
+
+async function transcribeBlob(blob) {
+  if (!sessionId) return null;
+  const ext=blob.type.includes('ogg')?'ogg':'webm';
+  const form=new FormData(); form.append('audio',blob,`audio.${ext}`);
+  try {
+    const d=await(await fetch(`${API}/sessions/${sessionId}/turn`,{method:'POST',body:form})).json();
+    if(d.action==='no_speech') return null;
+    if(d.current_answer) _pendingAnswer=d.current_answer;
+    return d.transcript||null;
+  } catch(e){ return null; }
+}
+
+async function askText(text) {
+  if (!sessionId||!text) return null;
+  try {
+    const d=await(await fetch(`${API}/sessions/${sessionId}/text-turn`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})).json();
+    return d.current_answer||null;
+  } catch(e){ return null; }
+}
+
+
+async function sendTyped() {
+  ensureAudio();
+  const inp=document.getElementById('text-input'); const text=inp.value.trim();
+  if(!text||!sessionId) return; inp.value='';
+  setState('thinking');
+  const answer=await askText(text);
+  if(answer) await speak(answer);
+  setState('sleeping'); if(!clapActive) startClapDetector();
+}
+
+// addMsg is kept for WebRTC path (transcript messages) but doesn't render visibly
+function addMsg(who, text) { console.log(`[${who}]`, text); }
+
+// ═══════════════════════════════════════
+//  REMINDER SSE + TOAST
+// ═══════════════════════════════════════
+
+let activeToastId=null;
+function connectSSE() {
+  const es=new EventSource('/reminders/stream');
+  es.onmessage=e=>{ try{const ev=JSON.parse(e.data);if(ev.type==='reminder')showToast(ev);}catch{} };
+  es.onerror=()=>{ es.close(); setTimeout(connectSSE,10000); };
+}
+function showToast(ev) {
+  activeToastId=ev.id;
+  document.getElementById('toast-msg').textContent=ev.message;
+  document.getElementById('toast-time').textContent='Set for '+ev.time;
+  document.getElementById('reminder-toast').classList.add('show');
+  speak('Reminder: '+ev.message);
+  setTimeout(()=>{ if(activeToastId===ev.id) dismissToast(); },30000);
+}
+function dismissToast() {
+  document.getElementById('reminder-toast').classList.remove('show');
+  if(activeToastId){ fetch(`/v1/reminders/${activeToastId}`,{method:'DELETE'}).catch(()=>{}); activeToastId=null; }
+}
+
+// ═══════════════════════════════════════
+//  WEBRTC
+// ═══════════════════════════════════════
+
+let rtcPeer=null, rtcDC=null, rtcWS=null;
+const rtcAudioQueue=[];
+let rtcPlaying=false;
+
+function rtcIsReady() {
+  return rtcPeer!==null && rtcPeer.connectionState==='connected' && rtcDC!==null && rtcDC.readyState==='open';
+}
+
+async function initWebRTC(sid) {
+  const wsProto=location.protocol==='https:'?'wss:':'ws:';
+  rtcWS=new WebSocket(`${wsProto}//${location.host}/ws/voice?session=${sid}`);
+  const pc=new RTCPeerConnection({iceServers:[]});
+  rtcPeer=pc;
+  let micStream;
+  try {
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{sampleRate:48000,channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  } catch(e) { console.warn('WebRTC: mic denied'); rtcPeer=null; rtcWS.close(); return; }
+  micStream.getTracks().forEach(t=>pc.addTrack(t,micStream));
+  rtcDC=pc.createDataChannel('tts-audio',{ordered:true});
+  rtcDC.binaryType='arraybuffer';
+  rtcDC.onmessage=e=>rtcPlayChunk(e.data);
+  pc.onicecandidate=e=>{ if(e.candidate&&rtcWS.readyState===WebSocket.OPEN) rtcWS.send(JSON.stringify({type:'ice',candidate:e.candidate})); };
+  pc.onconnectionstatechange=()=>{ if(pc.connectionState==='failed'||pc.connectionState==='closed'){rtcPeer=null;} };
+  const offer=await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  rtcWS.onopen=()=>rtcWS.send(JSON.stringify({type:'offer',sdp:offer.sdp}));
+  rtcWS.onmessage=async e=>{
+    let msg; try{msg=JSON.parse(e.data);}catch{return;}
+    if(msg.type==='answer') await pc.setRemoteDescription({type:'answer',sdp:msg.sdp});
+    else if(msg.type==='ice'&&msg.candidate) await pc.addIceCandidate(msg.candidate).catch(()=>{});
+    else if(msg.type==='transcript'){ if(msg.text) addMsg('you',msg.text); setState('thinking'); document.getElementById('state-hint').textContent='Researching…'; }
+    else if(msg.type==='answer_done'){ if(rtcAudioQueue.length===0&&!rtcPlaying){setState('sleeping');startClapDetector();} }
+  };
+  rtcWS.onclose=()=>{ if(rtcPeer===pc) rtcPeer=null; };
+}
+
+function rtcPlayChunk(arrayBuffer) {
+  rtcAudioQueue.push(arrayBuffer);
+  if(!rtcPlaying) rtcDrainQueue();
+}
+
+async function rtcDrainQueue() {
+  if(rtcAudioQueue.length===0){rtcPlaying=false;setState('sleeping');startClapDetector();return;}
+  rtcPlaying=true; setState('speaking'); ensureAudio();
+  while(rtcAudioQueue.length>0) {
+    const buf=rtcAudioQueue.shift();
+    try {
+      const decoded=await audioCtx.decodeAudioData(buf.slice(0));
+      await new Promise(res=>{
+        const src=audioCtx.createBufferSource();
+        src.buffer=decoded; src.connect(vizAnalyser); src.onended=res; src.start(); currentSrc=src;
+      });
+    } catch(e){console.warn('rtc audio decode',e);}
+  }
+  rtcPlaying=false;
+  if(rtcAudioQueue.length>0) rtcDrainQueue();
+  else { setState('sleeping'); startClapDetector(); }
+}
+
+// ═══════════════════════════════════════
+//  MODAL HELPERS
+// ═══════════════════════════════════════
+
+function openModal(name) {
+  document.getElementById('ov-'+name).classList.add('show');
+  if(name==='sp')   loadSpotifyModal();
+  if(name==='gh')   loadGHModal();
+  if(name==='sys')  loadSysModal();
+  if(name==='gm')   loadGMModal();
+  if(name==='op')   loadOPModal();
+  if(name==='news') loadNewsModal();
+}
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+function closeBg(e, id) { if(e.target.id===id) closeModal(id); }
+
+// ═══════════════════════════════════════
+//  WIDGET POLLING
+// ═══════════════════════════════════════
+
+async function pollAllWidgets() {
+  pollSystem();
+  pollGitHub();
+  pollSpotify();
+  pollGaming();
+  pollOpenProject();
+  pollNews();
+}
+
+// ── SYSTEM ──
+async function pollSystem() {
+  try {
+    const d=await(await fetch('/v1/integrations/system/snapshot')).json();
+    const cpu=Math.round(d.cpu_percent||0);
+    const ramPct=Math.round(d.mem_percent||0);
+    const diskPct=Math.round(d.disk_percent||0);
+    const ramGB=(d.mem_used_gb||0).toFixed(1);
+    document.getElementById('sys-cpu-bar').style.width=cpu+'%';
+    document.getElementById('sys-cpu-val').textContent=cpu+'%';
+    document.getElementById('sys-ram-bar').style.width=ramPct+'%';
+    document.getElementById('sys-ram-val').textContent=ramGB+'G';
+    document.getElementById('sys-disk-bar').style.width=diskPct+'%';
+    document.getElementById('sys-disk-val').textContent=diskPct+'%';
+    const up=d.uptime_seconds||0;
+    const d2=Math.floor(up/86400), h=Math.floor((up%86400)/3600), m=Math.floor((up%3600)/60);
+    document.getElementById('sys-uptime').textContent=`↑ uptime  ${d2}d ${h}h ${m}m`;
+    document.getElementById('sys-ts').textContent='↻ now';
+  } catch(e) { document.getElementById('sys-ts').textContent='offline'; }
+}
+
+async function loadSysModal() {
+  const body=document.getElementById('sys-modal-body');
+  try {
+    const d=await(await fetch('/v1/integrations/system/processes')).json();
+    const procs=d.processes||[];
+    body.innerHTML=procs.length ? procs.slice(0,8).map(p=>`
+      <div class="m-row" style="cursor:default">
+        <div class="m-thumb" style="font-size:13px">⚙️</div>
+        <div class="m-info"><div class="m-name">${esc(p.name)}</div><div class="m-sub">CPU ${p.cpu_percent?.toFixed(1)}% · RAM ${(p.mem_mb||0).toFixed(0)} MB</div></div>
+        <span style="font-size:11px;color:var(--sys);opacity:.7">${p.cpu_percent?.toFixed(0)}%</span>
+      </div>`).join('')
+    : '<div style="padding:12px;color:rgba(255,255,255,.3);font-size:11px">No process data</div>';
+  } catch(e) { body.innerHTML=notConfigured('system','SYSTEM_MONITOR','cpu/memory details'); }
+  body.innerHTML += `<div class="modal-hint">Say: <b>"kill Chrome"</b> · <b>"memory details"</b> · <b>"disk space"</b> · <b>"network speed"</b></div>`;
+}
+
+// ── GITHUB ──
+async function pollGitHub() {
+  try {
+    const [prs,issues]=await Promise.all([
+      fetch('/v1/integrations/github/prs').then(r=>r.json()),
+      fetch('/v1/integrations/github/issues').then(r=>r.json()),
+    ]);
+    const prList=prs.pull_requests||[], issueList=issues.issues||[];
+    document.getElementById('gh-prs').textContent=prList.length;
+    document.getElementById('gh-issues').textContent=issueList.length;
+    document.getElementById('gh-ts').textContent='↻ now';
+    const list=document.getElementById('gh-list');
+    const items=[...prList.slice(0,2).map(p=>({title:p.title,badge:'open',type:'pr'})),
+                 ...issueList.slice(0,2).map(i=>({title:i.title,badge:'issue',type:'issue'}))];
+    list.innerHTML=items.length ? items.map(i=>`
+      <div class="list-item">
+        <div class="dot"></div>${esc(i.title.substring(0,30))}
+        <span class="badge ${i.type==='issue'?'badge-issue':''}">${i.badge}</span>
+      </div>`).join('') : '<div class="list-item" style="color:rgba(255,255,255,.2)">No open items</div>';
+    // GitHub stars from starred repos count
+    if(prs.total_stars!==undefined) document.getElementById('gh-stars').textContent=prs.total_stars;
+  } catch(e) { document.getElementById('gh-ts').textContent='offline'; }
+}
+
+async function loadGHModal() {
+  const body=document.getElementById('gh-modal-body');
+  try {
+    const [prs,issues,activity]=await Promise.all([
+      fetch('/v1/integrations/github/prs').then(r=>r.json()),
+      fetch('/v1/integrations/github/issues').then(r=>r.json()),
+      fetch('/v1/integrations/github/activity').then(r=>r.json()),
+    ]);
+    const prList=prs.pull_requests||[], issueList=issues.issues||[], actList=activity.events||[];
+    let html='';
+    if(prList.length){
+      html+='<div class="m-divider">Pull Requests</div>';
+      html+=prList.map(p=>`
+        <div class="m-row" onclick="window.open('${esc(p.url||'')}','_blank')">
+          <div class="m-thumb" style="background:rgba(191,90,242,.1);font-size:10px;font-weight:700;color:var(--gh)">PR</div>
+          <div class="m-info"><div class="m-name">${esc(p.title)}</div><div class="m-sub">${esc(p.repo||'')} · ${esc(p.review_state||'open')}</div></div>
+          <span class="m-arrow" style="color:var(--gh)">→</span>
+        </div>`).join('');
+    }
+    if(issueList.length){
+      html+='<div class="m-divider">Assigned Issues</div>';
+      html+=issueList.map(i=>`
+        <div class="m-row">
+          <div class="m-thumb" style="background:rgba(100,210,255,.08);font-size:10px;font-weight:700;color:var(--sys)">#</div>
+          <div class="m-info"><div class="m-name">${esc(i.title)}</div><div class="m-sub">${esc(i.repo||'')} · ${(i.labels||[]).join(', ')}</div></div>
+          <span class="m-arrow">→</span>
+        </div>`).join('');
+    }
+    if(actList.length){
+      html+='<div class="m-divider">Recent Activity</div>';
+      html+=actList.slice(0,4).map(e=>`
+        <div class="m-row" style="cursor:default">
+          <div class="m-thumb" style="font-size:13px">${e.type==='PushEvent'?'📝':e.type==='StarEvent'?'⭐':'🔔'}</div>
+          <div class="m-info"><div class="m-name">${esc(e.repo||e.type)}</div><div class="m-sub">${esc(e.action||e.type)}</div></div>
+        </div>`).join('');
+    }
+    body.innerHTML=html||notConfigured('github','GITHUB_TOKEN','repository details');
+  } catch(e){ body.innerHTML=notConfigured('github','GITHUB_TOKEN','repository details'); }
+  body.innerHTML+=`<div class="modal-hint">Say: <b>"merge PR 1"</b> · <b>"create issue"</b> · <b>"latest commits"</b> · <b>"repo stars"</b></div>`;
+}
+
+// ── SPOTIFY ──
+async function pollSpotify() {
+  try {
+    const d=await(await fetch('/v1/integrations/spotify/now-playing')).json();
+    if(!d.track){
+      document.getElementById('sp-status').textContent='paused';
+      document.getElementById('sp-track').textContent='Nothing playing';
+      document.getElementById('sp-artist').textContent='Open Spotify and play something';
+      document.getElementById('sp-play-btn').textContent='▶';
+      return;
+    }
+    const t=d.track;
+    document.getElementById('sp-track').textContent=t.name||'Unknown';
+    document.getElementById('sp-artist').textContent=(t.artist||'')+(t.album?' · '+t.album:'');
+    document.getElementById('sp-status').textContent=t.is_playing?'now playing':'paused';
+    document.getElementById('sp-play-btn').textContent=t.is_playing?'⏸':'▶';
+    const pct=t.duration_ms>0 ? Math.round((t.progress_ms/t.duration_ms)*100):0;
+    document.getElementById('sp-prog').style.width=pct+'%';
+    document.getElementById('sp-pos').textContent=fmtMs(t.progress_ms);
+    document.getElementById('sp-dur').textContent=fmtMs(t.duration_ms);
+    // Album art
+    const artEl=document.getElementById('sp-album-art');
+    const eqEl=document.getElementById('sp-eq');
+    if(t.album_image_url){
+      artEl.style.backgroundImage=`url(${t.album_image_url})`;
+      artEl.style.opacity='1';
+      eqEl.style.opacity=t.is_playing?'0.3':'0';
+    } else {
+      artEl.style.opacity='0';
+      eqEl.style.opacity=t.is_playing?'1':'0.3';
+    }
+  } catch(e){ document.getElementById('sp-status').textContent='offline'; }
+}
+
+async function loadSpotifyModal() {
+  const body=document.getElementById('sp-modal-body');
+  try {
+    const d=await(await fetch('/v1/integrations/spotify/playlists')).json();
+    const playlists=d.playlists||[];
+    body.innerHTML=playlists.length ? playlists.map(p=>`
+      <div class="m-row" onclick="playPlaylist('${esc(p.id||'')}')">
+        <div class="m-thumb" style="${p.image_url?`background-image:url(${p.image_url});background-size:cover`:'background:rgba(29,185,84,.1)'}">
+          ${p.image_url?'':'🎵'}
+        </div>
+        <div class="m-info"><div class="m-name">${esc(p.name)}</div><div class="m-sub">${p.track_count||0} songs · ${fmtMs((p.duration_ms||0))}</div></div>
+        <span class="m-arrow" style="color:var(--sp)">▶</span>
+      </div>`).join('')
+    : notConfigured('spotify','SPOTIFY_CLIENT_ID','your playlists');
+  } catch(e){ body.innerHTML=notConfigured('spotify','SPOTIFY_CLIENT_ID','your playlists'); }
+  body.innerHTML+=`<div class="modal-hint">Say: <b>"play Coding Flow"</b> · <b>"shuffle playlist"</b> · <b>"add to playlist"</b></div>`;
+}
+
+async function spToggle() {
+  try {
+    const d=await(await fetch('/v1/integrations/spotify/now-playing')).json();
+    const playing=d.track?.is_playing;
+    await fetch('/v1/integrations/spotify/'+(playing?'pause':'play'),{method:'POST'});
+    setTimeout(pollSpotify,500);
+  } catch(e){}
+}
+
+async function spCmd(cmd) {
+  try { await fetch('/v1/integrations/spotify/'+cmd,{method:'POST'}); setTimeout(pollSpotify,800); } catch(e){}
+}
+
+async function playPlaylist(id) {
+  try { await fetch('/v1/integrations/spotify/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playlist_id:id})}); setTimeout(pollSpotify,800); } catch(e){}
+}
+
+// ── GAMING ──
+async function pollGaming() {
+  try {
+    const [cur,recent]=await Promise.all([
+      fetch('/v1/integrations/gaming/current').then(r=>r.json()),
+      fetch('/v1/integrations/gaming/recent').then(r=>r.json()),
+    ]);
+    const game=cur.game;
+    if(game){
+      document.getElementById('gm-name').textContent=game.name||'Unknown game';
+      document.getElementById('gm-live').style.display='flex';
+      document.getElementById('gm-session').textContent=fmtMin(game.session_minutes||0);
+      document.getElementById('gm-total').textContent=fmtMin(game.total_minutes||0);
+    } else {
+      document.getElementById('gm-name').textContent='No active session';
+      document.getElementById('gm-live').style.display='none';
+      document.getElementById('gm-session').textContent='—';
+    }
+    const games=recent.games||[];
+    const todayMin=games.reduce((s,g)=>{
+      const today=new Date().toDateString();
+      return s+(g.last_played && new Date(g.last_played).toDateString()===today ? (g.today_minutes||0):0);
+    },0);
+    document.getElementById('gm-today').textContent=fmtMin(todayMin)||'—';
+  } catch(e){ document.getElementById('gm-name').textContent='Configure STEAM_API_KEY'; }
+}
+
+async function loadGMModal() {
+  const body=document.getElementById('gm-modal-body');
+  try {
+    const d=await(await fetch('/v1/integrations/gaming/recent')).json();
+    const games=d.games||[];
+    body.innerHTML=games.length ? games.map(g=>`
+      <div class="m-row">
+        <div class="m-thumb" style="${g.image_url?`background-image:url(${g.image_url});background-size:cover`:'background:linear-gradient(135deg,#180808,#1e0e18)'}">
+          ${g.image_url?'':'🎮'}
+        </div>
+        <div class="m-info"><div class="m-name">${esc(g.name)}</div><div class="m-sub">${fmtMin(g.total_minutes||0)} total · ${g.last_played?new Date(g.last_played).toLocaleDateString():''}</div></div>
+        <span class="m-arrow" style="color:var(--gm)">▶</span>
+      </div>`).join('')
+    : notConfigured('gaming','STEAM_API_KEY','your game library');
+  } catch(e){ body.innerHTML=notConfigured('gaming','STEAM_API_KEY','your game library'); }
+  body.innerHTML+=`<div class="modal-hint">Say: <b>"launch [game]"</b> · <b>"how long this week"</b> · <b>"log session"</b> · <b>"end session"</b></div>`;
+}
+
+// ── OPENPROJECT ──
+async function pollOpenProject() {
+  try {
+    const d=await(await fetch('/v1/integrations/openproject/tasks')).json();
+    const tasks=d.work_packages||[];
+    const mine=tasks.filter(t=>t.is_mine), due=tasks.filter(t=>t.is_due_today);
+    document.getElementById('op-open').textContent=tasks.length;
+    document.getElementById('op-due').textContent=due.length;
+    document.getElementById('op-mine').textContent=mine.length;
+    document.getElementById('op-ts').textContent='↻ now';
+    const list=document.getElementById('op-list');
+    list.innerHTML=mine.slice(0,3).map(t=>{
+      const cls=t.is_due_today?'d-today':t.priority==='high'?'d-soon':'d-ok';
+      const lbl=t.is_due_today?'TODAY':t.due_date?t.due_date:'—';
+      const ico=t.priority==='high'?'🔴':t.priority==='normal'?'🟡':'🟢';
+      return `<div class="op-item">${ico} ${esc(t.subject.substring(0,26))}<span class="op-due ${cls}">${lbl}</span></div>`;
+    }).join('')||'<div class="op-item" style="color:rgba(255,255,255,.18)">No tasks assigned</div>';
+  } catch(e){ document.getElementById('op-ts').textContent='offline'; }
+}
+
+async function loadOPModal() {
+  const body=document.getElementById('op-modal-body');
+  try {
+    const d=await(await fetch('/v1/integrations/openproject/tasks')).json();
+    const tasks=d.work_packages||[];
+    body.innerHTML=tasks.length ? tasks.slice(0,8).map(t=>{
+      const cls=t.is_due_today?'d-today':t.priority==='high'?'d-soon':'d-ok';
+      const lbl=t.is_due_today?'TODAY':t.due_date||'—';
+      const ico=t.priority==='high'?'🔴':t.priority==='normal'?'🟡':'🟢';
+      return `
+        <div class="m-row">
+          <div class="m-thumb" style="font-size:16px">${ico}</div>
+          <div class="m-info"><div class="m-name">${esc(t.subject)}</div><div class="m-sub">${esc(t.status||'')} · sprint ${esc(t.sprint||'')}</div></div>
+          <span class="op-due ${cls}" style="font-size:8.5px;padding:2px 7px;border-radius:6px">${lbl}</span>
+        </div>`;
+    }).join('') : notConfigured('openproject','OPENPROJECT_URL','your tasks');
+  } catch(e){ body.innerHTML=notConfigured('openproject','OPENPROJECT_URL','your tasks'); }
+  body.innerHTML+=`<div class="modal-hint">Say: <b>"create a task"</b> · <b>"mark [task] done"</b> · <b>"what's due this week"</b></div>`;
+}
+
+// ── NEWS ──
+async function pollNews() {
+  try {
+    const d = await(await fetch('/v1/integrations/news/top')).json();
+    const stories = d.stories || [];
+    document.getElementById('news-ts').textContent = '↻ now';
+    const list = document.getElementById('news-list');
+    if (!stories.length) {
+      list.innerHTML = '<div class="news-item" style="color:rgba(255,255,255,.2)">No stories loaded</div>';
+      return;
+    }
+    list.innerHTML = stories.slice(0,5).map(s => `
+      <div class="news-item" onclick="window.open('${esc(s.url||'')}','_blank')">
+        <div class="news-dot"></div>
+        <span>${esc(s.title)}</span>
+        <span class="news-source">${esc(s.source||'')}</span>
+      </div>`).join('');
+  } catch(e) { document.getElementById('news-ts').textContent = 'offline'; }
+}
+
+async function loadNewsModal() {
+  const body = document.getElementById('news-modal-body');
+  try {
+    const d = await(await fetch('/v1/integrations/news/top')).json();
+    const stories = d.stories || [];
+    body.innerHTML = stories.length ? stories.map(s => `
+      <div class="m-row" onclick="window.open('${esc(s.url||'')}','_blank')">
+        <div class="m-thumb" style="font-size:18px;background:rgba(255,55,95,.08)">📰</div>
+        <div class="m-info">
+          <div class="m-name">${esc(s.title)}</div>
+          <div class="m-sub">${esc(s.source||'HackerNews')} · ${s.published ? new Date(s.published).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : ''}</div>
+        </div>
+        <span class="m-arrow">↗</span>
+      </div>`).join('')
+    : '<div style="padding:12px;color:rgba(255,255,255,.3);font-size:11px">No stories available</div>';
+  } catch(e) { body.innerHTML = '<div style="padding:12px;color:rgba(255,255,255,.3);font-size:11px">Could not load news</div>'; }
+  body.innerHTML += `<div class="modal-hint">Say: <b>"what's in the news"</b> · <b>"top stories"</b> · <b>"latest tech news"</b></div>`;
+}
+
+// ── INSIGHTS ──
+async function loadInsights() {
+  try {
+    const d=await(await fetch('/v1/insights')).json();
+    const insights=d.insights||[];
+    if(!insights.length){ document.getElementById('insights-strip').classList.add('hidden'); return; }
+    const top=insights[0];
+    const strip=document.getElementById('insights-strip');
+    strip.innerHTML=`<b>Friday suggests:</b> ${esc(top.message)}`;
+    strip.dataset.action=top.action||'';
+    strip.classList.remove('hidden');
+  } catch(e){ document.getElementById('insights-strip').classList.add('hidden'); }
+}
+
+function speakInsight() {
+  const strip=document.getElementById('insights-strip');
+  const text=strip.textContent.replace('Friday suggests:','').trim();
+  if(text) speak(text);
+}
+
+// ═══════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════
+
+function fmtMs(ms) {
+  if(!ms) return '—';
+  const s=Math.floor(ms/1000), m=Math.floor(s/60), sec=s%60;
+  return `${m}:${String(sec).padStart(2,'0')}`;
+}
+function fmtMin(min) {
+  if(!min) return '—';
+  const h=Math.floor(min/60), m=min%60;
+  return h>0 ? `${h}h ${m}m` : `${m}m`;
+}
+function notConfigured(name, envVar, what) {
+  return `<div style="padding:14px 10px;text-align:center">
+    <div style="font-size:22px;margin-bottom:8px">🔧</div>
+    <div style="font-size:12px;color:rgba(255,255,255,.4);line-height:1.6">
+      Set <code style="color:rgba(255,255,255,.6);background:rgba(255,255,255,.06);padding:2px 6px;border-radius:4px">${envVar}</code> in your .env to see ${what}.
+    </div>
+  </div>`;
+}
+function delay(ms){ return new Promise(r=>setTimeout(r,ms)); }
+function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ═══════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════
+
+requestAnimationFrame(() => requestAnimationFrame(initThree));
+
+let sessionStarted=false;
+
+// Unlock the AudioContext on the very first user gesture by playing a silent buffer.
+// This must happen synchronously inside the click handler before any async calls.
+function unlockAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  if (!vizAnalyser) {
+    vizAnalyser = audioCtx.createAnalyser();
+    vizAnalyser.fftSize = 128;
+    vizAnalyser.smoothingTimeConstant = 0.82;
+    vizAnalyser.connect(audioCtx.destination);
+    vizDataArray = new Uint8Array(vizAnalyser.frequencyBinCount);
+  }
+  // Play a 1-sample silent buffer — this is the standard trick to unlock audio
+  // in browsers before any async work happens
+  const silentBuf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+  const silentSrc = audioCtx.createBufferSource();
+  silentSrc.buffer = silentBuf;
+  silentSrc.connect(audioCtx.destination);
+  silentSrc.start(0);
+  // Also call resume in case context was previously suspended
+  audioCtx.resume().catch(()=>{});
+}
+
+function maybeInit() {
+  if(sessionStarted) return; sessionStarted=true;
+  document.removeEventListener('click',maybeInit);
+  document.removeEventListener('keydown',maybeInit);
+  unlockAudio(); // unlock immediately on this gesture, before any async work
+  initSession();
+}
+
+setState('sleeping');
+document.getElementById('state-label').textContent='Click anywhere to start';
+document.getElementById('state-hint').textContent='Friday needs a click to unlock audio';
+document.addEventListener('click',maybeInit,{once:true});
+document.addEventListener('keydown',maybeInit,{once:true});
+
+connectSSE();
+</script>
+</body>
+</html>

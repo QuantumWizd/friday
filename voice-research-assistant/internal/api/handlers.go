@@ -45,14 +45,19 @@ func (h *Handler) Research(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logger.Info("[HANDLER] starting research", zap.String("query", req.Query), zap.Int("max_sources", req.MaxSources))
 	response, err := h.orchestrator.Research(r.Context(), req.Query, req.MaxSources)
 	if err != nil {
-		h.logger.Error("research failed", zap.Error(err))
+		h.logger.Error("[HANDLER] research failed", zap.Error(err))
 		h.respondError(w, http.StatusInternalServerError, "research failed")
 		return
 	}
 
+	h.logger.Info("[HANDLER] sending response to client",
+		zap.Int("summary_length", len(response.Summary)),
+		zap.Int("citations", len(response.Citations)))
 	h.respondJSON(w, http.StatusOK, response)
+	h.logger.Info("[HANDLER] response sent to client successfully")
 }
 
 func (h *Handler) CreateDraft(w http.ResponseWriter, r *http.Request) {

@@ -5,6 +5,10 @@
 *.so
 *.dylib
 server
+friday-server
+finetune
+spotify-auth
+bin/
 *.test
 
 # Environment files

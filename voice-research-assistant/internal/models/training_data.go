@@ -11,9 +11,11 @@ import (
 type TrainingDataType string
 
 const (
-	TrainingDataTypeSearchQuery TrainingDataType = "search_query_generation"
-	TrainingDataTypeSummarize   TrainingDataType = "summarization"
-	TrainingDataTypeProposeDraft TrainingDataType = "draft_proposal"
+	TrainingDataTypeSearchQuery   TrainingDataType = "search_query_generation"
+	TrainingDataTypeSummarize     TrainingDataType = "summarization"
+	TrainingDataTypeProposeDraft  TrainingDataType = "draft_proposal"
+	TrainingDataTypeVoiceConversation TrainingDataType = "voice_conversation"
+	TrainingDataTypePlanning          TrainingDataType = "project_planning"
 )
 
 // TrainingDataRecord represents a single training example
