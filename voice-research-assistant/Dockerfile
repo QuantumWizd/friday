@@ -9,7 +9,7 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -o server ./cmd/server
+RUN CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -o server ./cmd/export-training-data
 
 FROM alpine:latest
 
@@ -23,3 +23,4 @@ COPY --from=builder /app/migrations ./migrations
 EXPOSE 8080
 
 CMD ["./server"]
+
