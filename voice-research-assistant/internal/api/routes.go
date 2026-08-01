@@ -63,6 +63,11 @@ func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *Go
 		r.Get("/memory/search", voiceHandler.MemorySearch)
 		r.Get("/memory/recent", voiceHandler.MemoryRecent)
 
+		// Planning / BRD API — BRDs are stored in Postgres (see internal/planning),
+		// not local disk, since that doesn't survive a Railway-style deploy.
+		r.Get("/planning/brds", voiceHandler.ListBRDs)
+		r.Get("/planning/brds/{project}/download", voiceHandler.DownloadBRD)
+
 		// Calendar API
 		r.Get("/calendar/today", googleHandler.CalendarToday)
 		r.Get("/calendar/upcoming", googleHandler.CalendarUpcoming)

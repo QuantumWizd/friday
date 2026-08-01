@@ -9,8 +9,10 @@ services:
 
   app:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # Parent dir, not "." — the Dockerfile also bundles the sibling
+      # friday-planner/ folder for BRD generation.
+      context: ..
+      dockerfile: voice-research-assistant/Dockerfile
     container_name: voice-research-app
     env_file:
       - .env

@@ -319,7 +319,7 @@ func (p *Peer) concludePlanning(ctx context.Context, project string) {
 
 	msg := fmt.Sprintf(
 		"Planning session concluded for %s. I'm generating your BRD document now — "+
-			"it will be saved in the friday-planner/projects folder. "+
+			"it'll be saved to the database in a minute, downloadable from the planning BRDs list. "+
 			"All conversation data has been saved to the database for model training.",
 		strings.ReplaceAll(project, "_", " "),
 	)

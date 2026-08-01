@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +23,12 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/storage"
 	"github.com/raghulr/voice-research-assistant/internal/tools"
 )
+
+// brdPathPattern matches generate_brd.py's "BRD_PATH=<path>" success line.
+var brdPathPattern = regexp.MustCompile(`(?m)^BRD_PATH=(.+)$`)
+
+// brdVersionPattern extracts the version number from a "BRD_v{N}.docx" filename.
+var brdVersionPattern = regexp.MustCompile(`BRD_v(\d+)\.docx$`)
 
 // SystemPrompt is the instruction set the LLM follows while a planning session is active.
 const SystemPrompt = `You are Friday, an expert AI project planning assistant conducting a structured planning session.
@@ -234,15 +242,77 @@ func (m *Manager) GenerateBRD(sessionID uuid.UUID, projectName string, turns []T
 		)
 		cmd.Dir = plannerPath
 		out, err := cmd.CombinedOutput()
-		if m.logger == nil {
+		if err != nil {
+			if m.logger != nil {
+				m.logger.Warn("planning: BRD generation failed", zap.Error(err), zap.String("output", string(out)))
+			}
 			return
 		}
-		if err != nil {
-			m.logger.Warn("planning: BRD generation failed", zap.Error(err), zap.String("output", string(out)))
-		} else {
+		if m.logger != nil {
 			m.logger.Info("planning: BRD generated", zap.String("project", projectName))
 		}
+
+		m.saveBRDToDB(context.Background(), projectName, transcript, string(out))
 	}()
+}
+
+// saveBRDToDB reads the .docx/.json files generate_brd.py just wrote to local
+// disk and stores them in Postgres, since that local disk doesn't survive a
+// deploy/restart on platforms like Railway. Parses the "BRD_PATH=<path>" line
+// generate_brd.py prints on success to find the file.
+func (m *Manager) saveBRDToDB(ctx context.Context, projectName, transcript, subprocessOutput string) {
+	if m.storage == nil {
+		return
+	}
+	match := brdPathPattern.FindStringSubmatch(subprocessOutput)
+	if len(match) < 2 {
+		if m.logger != nil {
+			m.logger.Warn("planning: could not find BRD_PATH in generator output — not saved to database", zap.String("project", projectName))
+		}
+		return
+	}
+	docxPath := strings.TrimSpace(match[1])
+
+	docxData, err := os.ReadFile(docxPath)
+	if err != nil {
+		if m.logger != nil {
+			m.logger.Error("planning: failed to read generated BRD file", zap.Error(err), zap.String("path", docxPath))
+		}
+		return
+	}
+
+	var jsonData []byte
+	jsonPath := strings.TrimSuffix(docxPath, filepath.Ext(docxPath)) + ".json"
+	if b, err := os.ReadFile(jsonPath); err == nil {
+		jsonData = b
+	}
+
+	version := 1
+	if vm := brdVersionPattern.FindStringSubmatch(docxPath); len(vm) == 2 {
+		if v, err := strconv.Atoi(vm[1]); err == nil {
+			version = v
+		}
+	}
+
+	doc := &models.BRDDocument{
+		ID:          uuid.New(),
+		ProjectName: projectName,
+		Version:     version,
+		Filename:    filepath.Base(docxPath),
+		DocxData:    docxData,
+		JSONData:    jsonData,
+		Transcript:  transcript,
+		CreatedAt:   time.Now(),
+	}
+	if err := m.storage.SaveBRD(ctx, doc); err != nil {
+		if m.logger != nil {
+			m.logger.Error("planning: failed to save BRD to database", zap.Error(err))
+		}
+		return
+	}
+	if m.logger != nil {
+		m.logger.Info("planning: BRD saved to database", zap.String("project", projectName), zap.Int("version", version))
+	}
 }
 
 func findFridayPlannerPath() string {
