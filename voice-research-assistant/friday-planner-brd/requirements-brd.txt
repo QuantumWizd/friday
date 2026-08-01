@@ -1,0 +1,9 @@
+# Trimmed dependency set for generate_brd.py only (used when friday-planner is
+# bundled into voice-research-assistant's container for BRD generation).
+# Deliberately excludes groq/sounddevice/scipy/numpy/rich, which are only
+# needed by the standalone voice loop in main.py (mic capture, TTS playback),
+# not by the BRD-generation subprocess.
+openai==1.109.1
+python-docx==1.1.2
+python-dotenv==1.0.1
+tenacity==8.2.3

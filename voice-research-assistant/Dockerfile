@@ -1,8 +1,8 @@
-# Build context for this Dockerfile is the REPO ROOT (the "friday" folder that
-# contains both voice-research-assistant/ and friday-planner/ as siblings) —
-# not voice-research-assistant/ itself — so it can also bundle friday-planner
-# for BRD generation. See docker-compose.yml's build.context, and if deploying
-# on Railway, set the service's root directory / build context accordingly.
+# Build context for this Dockerfile is voice-research-assistant/ itself (the
+# normal single-service setup — this is also what Railway uses when the
+# service's root directory is set to this folder). The BRD-generation subset
+# of friday-planner is vendored into ./friday-planner-brd/ specifically so
+# this stays self-contained — see that folder's note below.
 
 FROM golang:1.25-alpine AS builder
 
@@ -10,10 +10,10 @@ RUN apk add --no-cache git gcc musl-dev
 
 WORKDIR /app
 
-COPY voice-research-assistant/go.mod voice-research-assistant/go.sum ./
+COPY go.mod go.sum ./
 RUN go mod download
 
-COPY voice-research-assistant/. .
+COPY . .
 
 RUN CGO_ENABLED=1 GOOS=linux go build -a -installsuffix cgo -o server ./cmd/server
 
@@ -27,17 +27,21 @@ COPY --from=builder /app/server .
 COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/persona.json ./persona.json
 
-# Bundle friday-planner for BRD generation only (internal/planning shells out
-# to generate_brd.py). This deliberately skips the standalone voice-loop deps
-# (groq/sounddevice/scipy/numpy) — see requirements-brd.txt.
+# Bundle the BRD-generation subset of friday-planner (internal/planning shells
+# out to generate_brd.py). This is a vendored copy under ./friday-planner-brd/
+# — NOT the sibling ../friday-planner/ project — kept minimal and deliberately
+# skipping the standalone voice-loop deps (groq/sounddevice/scipy/numpy); see
+# friday-planner-brd/requirements-brd.txt. If you change
+# friday-planner/modules/{config,transcript,brd_generator,gemma_client}.py or
+# generate_brd.py, re-sync the copy into friday-planner-brd/.
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-COPY friday-planner/requirements-brd.txt ./friday-planner/requirements-brd.txt
-RUN pip install --no-cache-dir -r ./friday-planner/requirements-brd.txt
-COPY friday-planner/modules ./friday-planner/modules
-COPY friday-planner/generate_brd.py ./friday-planner/generate_brd.py
+COPY friday-planner-brd/requirements-brd.txt ./friday-planner-brd/requirements-brd.txt
+RUN pip install --no-cache-dir -r ./friday-planner-brd/requirements-brd.txt
+COPY friday-planner-brd/modules ./friday-planner-brd/modules
+COPY friday-planner-brd/generate_brd.py ./friday-planner-brd/generate_brd.py
 
-ENV FRIDAY_PLANNER_PATH=/root/friday-planner
+ENV FRIDAY_PLANNER_PATH=/root/friday-planner-brd
 
 EXPOSE 8080
 

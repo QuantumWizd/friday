@@ -357,43 +357,6 @@ body.s-speaking  .state-hint  { color:#1040a0; }
 .toast-dismiss:hover { background:rgba(160,80,255,.1); color:#b070e0; }
 
 
-@media (max-width: 768px) {
-  /* html/body have overflow:hidden globally for the fixed 3-column desktop
-     layout, but the mobile layout stacks 7 cards taller than one screen —
-     without this, everything past the first screenful is unreachable. */
-  html, body { overflow-y: auto; overflow-x: hidden; height: auto; }
-
-  .chat-dock {
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    padding-bottom: 8px;
-  }
-  .dashboard {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto;
-    overflow-y: visible; overflow-x: hidden;
-    height: auto; min-height: 100vh;
-    padding: 12px;
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)); /* clear the fixed chat dock */
-    gap: 12px;
-  }
-  .col { display: contents; }
-  .col-center {
-    order: -1;
-    display: flex !important;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    padding: 20px 0 8px;
-  }
-  #friday-canvas { width: 220px !important; height: 220px !important; }
-  .card { flex: none !important; }
-  .card-sp .album-wrap { aspect-ratio: 16/9; }
-
-  /* Touch targets under ~44px are hard to tap accurately on a phone. */
-  .chat-dock .dock-btn { width: 46px; height: 46px; font-size: 17px; }
-  .close-btn { width: 38px; height: 38px; font-size: 15px; }
-}
-
 /* ══ MODALS ══ */
 .overlay {
   position:fixed; inset:0;
@@ -465,6 +428,48 @@ body.s-speaking  .state-hint  { color:#1040a0; }
   border-radius:12px; font-size:9.5px; color:rgba(255,255,255,.28); line-height:1.7;
 }
 .modal-hint b { color:var(--ma); opacity:.9; font-weight:600; }
+
+/* ══ MOBILE (kept last so these overrides always win the cascade,
+   regardless of where each rule they touch is defined above) ══ */
+@media (max-width: 768px) {
+  /* html/body have overflow:hidden globally for the fixed 3-column desktop
+     layout, but the mobile layout stacks 7 cards taller than one screen —
+     without this, everything past the first screenful is unreachable. */
+  html, body { overflow-y: auto; overflow-x: hidden; height: auto; }
+
+  .chat-dock {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    padding-bottom: 8px;
+  }
+  .dashboard {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow-y: visible; overflow-x: hidden;
+    height: auto; min-height: 100vh;
+    padding: 12px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom)); /* clear the fixed chat dock */
+    gap: 12px;
+  }
+  .col { display: contents; }
+  .col-center {
+    order: -1;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 0 8px;
+  }
+  #friday-canvas { width: 220px !important; height: 220px !important; }
+  .card { flex: none !important; }
+  .card-sp .album-wrap { aspect-ratio: 16/9; }
+
+  /* Touch targets under ~44px are hard to tap accurately on a phone. */
+  .chat-dock .dock-btn { width: 46px; height: 46px; font-size: 17px; }
+  .close-btn { width: 38px; height: 38px; font-size: 15px; }
+
+  /* .modal was a fixed 420px — wider than most phones, clipped off-screen. */
+  .modal { width: calc(100vw - 32px); max-height: 78vh; }
+}
 </style>
 </head>
 <body class="s-sleeping">
