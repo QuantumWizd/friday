@@ -112,6 +112,14 @@ func (h *VoiceHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if greeting == "" {
 		greeting = "Hello! I'm ready to help you."
 	}
+	// Volunteer the top proactive insight (a task due today, a gaming streak
+	// reminder, etc.) right away instead of only surfacing it if the user
+	// happens to click the insights strip.
+	if h.intHandler != nil {
+		if top := h.intHandler.TopInsight(r.Context()); top != nil {
+			greeting += " Also — " + top.Message
+		}
+	}
 	audio, _ := h.tts.Speak(r.Context(), greeting)
 
 	h.respondJSON(w, http.StatusCreated, map[string]interface{}{

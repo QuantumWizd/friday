@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -313,4 +314,11 @@ func (h *IntegrationHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeJSON(w, map[string]interface{}{"insights": ins})
+}
+
+// TopInsight exposes the engine's highest-scoring current insight so callers
+// like session greetings can volunteer it proactively, not just serve it to
+// whoever happens to click the insights strip.
+func (h *IntegrationHandler) TopInsight(ctx context.Context) *insights.Insight {
+	return h.engine.TopInsight(ctx)
 }

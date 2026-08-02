@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -15,6 +16,7 @@ import (
 	pionwebrtc "github.com/pion/webrtc/v3"
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/insights"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/orchestrator"
 	"github.com/raghulr/voice-research-assistant/internal/planning"
@@ -30,7 +32,15 @@ type PeerFactory struct {
 	memory       *memory.Memory
 	storage      *storage.Storage
 	planning     *planning.Manager
+	insights     *insights.Engine // may be nil until SetInsightsEngine is called
 	logger       *zap.Logger
+}
+
+// SetInsightsEngine wires the proactive-insights engine in after construction,
+// mirroring VoiceHandler.SetIntegrationHandler — main.go builds the engine
+// after the peer factory since it depends on the integration clients.
+func (f *PeerFactory) SetInsightsEngine(eng *insights.Engine) {
+	f.insights = eng
 }
 
 func NewPeerFactory(
@@ -70,6 +80,7 @@ type Peer struct {
 	memory       *memory.Memory
 	storage      *storage.Storage
 	planning     *planning.Manager
+	insights     *insights.Engine
 	logger       *zap.Logger
 
 	ctx    context.Context
@@ -110,6 +121,7 @@ func (f *PeerFactory) New(sessionID uuid.UUID, sigConn *websocket.Conn) (*Peer, 
 		memory:       f.memory,
 		storage:      f.storage,
 		planning:     f.planning,
+		insights:     f.insights,
 		logger:       f.logger,
 		ctx:          ctx,
 		cancel:       cancel,
@@ -128,6 +140,7 @@ func (f *PeerFactory) New(sessionID uuid.UUID, sigConn *websocket.Conn) (*Peer, 
 		dc.OnOpen(func() {
 			f.logger.Info("webrtc: tts-audio DataChannel open", zap.String("session", sessionID.String()))
 			close(p.dcReady)
+			go p.speakProactiveGreeting(ctx)
 		})
 	})
 
@@ -337,10 +350,34 @@ func (p *Peer) concludePlanning(ctx context.Context, project string) {
 
 // speakAndFinish streams TTS for text and signals the browser that the turn is done.
 func (p *Peer) speakAndFinish(ctx context.Context, text string) {
+	// Send the answer text before audio so the UI can caption it — the browser
+	// otherwise has zero visual feedback on what Friday actually said (or, for
+	// the transcript, what it thought it heard), which makes a misheard word
+	// invisible until the response sounds nonsensical.
+	p.sendSig(signalingMsg{Type: "answer_text", Text: text})
 	if err := p.streamTTS(ctx, text); err != nil {
 		p.logger.Warn("webrtc: streamTTS failed", zap.Error(err))
 	}
 	p.sendSig(signalingMsg{Type: "answer_done"})
+}
+
+// speakProactiveGreeting speaks a greeting as soon as the browser connects,
+// volunteering the top proactive insight (an OpenProject task due today, a
+// gaming streak reminder, etc.) if one applies right now — instead of only
+// ever reacting to something the user says first. Runs on its own goroutine
+// off dc.OnOpen so it never blocks WebRTC negotiation.
+func (p *Peer) speakProactiveGreeting(ctx context.Context) {
+	now := time.Now()
+	greeting, err := p.orchestrator.Greet(ctx, now.Hour(), now.Weekday().String())
+	if err != nil || greeting == "" {
+		greeting = "Hello! I'm ready to help you."
+	}
+	if p.insights != nil {
+		if top := p.insights.TopInsight(ctx); top != nil {
+			greeting += " Also — " + top.Message
+		}
+	}
+	p.speakAndFinish(ctx, greeting)
 }
 
 // chatTurn is one completed exchange, kept for short-term follow-up context.

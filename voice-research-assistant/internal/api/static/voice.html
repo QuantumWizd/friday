@@ -197,6 +197,22 @@ body.s-listening .state-hint  { color:#106030; }
 body.s-thinking  .state-hint  { color:#804010; }
 body.s-speaking  .state-hint  { color:#1040a0; }
 
+/* caption — last-turn-only feedback, not a full chat log. Shows what was
+   heard and what was said so a misheard word is visible instead of only
+   surfacing once the spoken answer sounds wrong. */
+.caption-box {
+  max-width:340px; text-align:center; z-index:1; flex-shrink:0;
+  padding:0 12px;
+}
+.caption-box.hidden { display:none; }
+.caption-line {
+  font-size:11px; line-height:1.5; overflow:hidden;
+  text-overflow:ellipsis; display:-webkit-box;
+  -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical;
+}
+.caption-you    { color:rgba(255,255,255,.28); margin-bottom:3px; }
+.caption-friday { color:rgba(200,190,240,.6); }
+
 /* insights strip */
 .insights-strip {
   background:rgba(255,214,10,.05);
@@ -580,6 +596,10 @@ body.s-speaking  .state-hint  { color:#1040a0; }
       <div class="state-label" id="state-label">Initialising</div>
       <div class="state-hint"  id="state-hint">Please wait</div>
       <div class="clap-hint"   id="clap-hint"></div>
+    </div>
+    <div class="caption-box hidden" id="caption-box">
+      <div class="caption-line caption-you" id="caption-you"></div>
+      <div class="caption-line caption-friday" id="caption-friday"></div>
     </div>
     <div class="insights-strip hidden" id="insights-strip" onclick="speakInsight()">
       <b>Friday suggests:</b> loading…
@@ -1100,9 +1120,10 @@ async function onMicBtn() {
 
   const text = await transcribeBlob(wav);
   if (!text || text.trim().length < 2) { setState('sleeping'); startClapDetector(); return; }
+  addMsg('you', text);
 
   const answer = _pendingAnswer || await askText(text); _pendingAnswer = null;
-  if (answer) await speak(answer);
+  if (answer) { addMsg('friday', answer); await speak(answer); }
   setState('sleeping');
   startClapDetector();
 }
@@ -1133,8 +1154,9 @@ async function wakeAndListen() {
   setState('thinking');
   const text = await transcribeBlob(wav);
   if (!text||text.trim().length<2) { setState('sleeping'); startClapDetector(); return; }
+  addMsg('you', text);
   const answer = _pendingAnswer||await askText(text); _pendingAnswer=null;
-  if (answer) await speak(answer);
+  if (answer) { addMsg('friday', answer); await speak(answer); }
   await followUpLoop();
 }
 
@@ -1148,9 +1170,10 @@ async function followUpLoop() {
     if (!text||text.trim().length<2) break;
     const tl = text.toLowerCase();
     if ((tl.includes('sleep')||tl.includes('bye')||tl.includes('goodnight'))&&tl.includes('friday')) break;
+    addMsg('you', text);
     setState('thinking');
     const answer = _pendingAnswer||await askText(text); _pendingAnswer=null;
-    if (answer) await speak(answer);
+    if (answer) { addMsg('friday', answer); await speak(answer); }
   }
   setState('sleeping'); startClapDetector();
 }
@@ -1212,14 +1235,25 @@ async function sendTyped() {
   ensureAudio();
   const inp=document.getElementById('text-input'); const text=inp.value.trim();
   if(!text||!sessionId) return; inp.value='';
+  addMsg('you', text);
   setState('thinking');
   const answer=await askText(text);
-  if(answer) await speak(answer);
+  if(answer) { addMsg('friday', answer); await speak(answer); }
   setState('sleeping'); if(!clapActive) startClapDetector();
 }
 
-// addMsg is kept for WebRTC path (transcript messages) but doesn't render visibly
-function addMsg(who, text) { console.log(`[${who}]`, text); }
+// addMsg renders the last-heard/last-said caption — not a full chat log,
+// just the most recent turn, so a misheard word or a garbled answer is
+// visible instead of only surfacing once it sounds nonsensical out loud.
+function addMsg(who, text) {
+  console.log(`[${who}]`, text);
+  if (!text) return;
+  const box = document.getElementById('caption-box');
+  if (!box) return;
+  box.classList.remove('hidden');
+  const el = document.getElementById(who === 'you' ? 'caption-you' : 'caption-friday');
+  if (el) el.textContent = (who === 'you' ? 'You: ' : 'Friday: ') + text;
+}
 
 // ═══════════════════════════════════════
 //  REMINDER SSE + TOAST
@@ -1279,6 +1313,7 @@ async function initWebRTC(sid) {
     if(msg.type==='answer') await pc.setRemoteDescription({type:'answer',sdp:msg.sdp});
     else if(msg.type==='ice'&&msg.candidate) await pc.addIceCandidate(msg.candidate).catch(()=>{});
     else if(msg.type==='transcript'){ if(msg.text) addMsg('you',msg.text); setState('thinking'); document.getElementById('state-hint').textContent='Researching…'; }
+    else if(msg.type==='answer_text'){ if(msg.text) addMsg('friday', msg.text); }
     else if(msg.type==='answer_done'){ if(rtcAudioQueue.length===0&&!rtcPlaying){setState('sleeping');startClapDetector();} }
   };
   rtcWS.onclose=()=>{ if(rtcPeer===pc) rtcPeer=null; };

@@ -12,7 +12,10 @@ import (
 
 // signalingMsg is the JSON envelope exchanged over the signaling WebSocket.
 type signalingMsg struct {
-	Type      string                      `json:"type"`                // offer|answer|ice|transcript|answer_done
+	Type      string                      `json:"type"`                // offer|answer|ice|transcript|answer_text|answer_done
+	// NOTE: "answer" is already the WebRTC SDP negotiation message — the
+	// spoken reply's text uses "answer_text" specifically to avoid colliding
+	// with pc.setRemoteDescription({type:'answer', ...}) on the frontend.
 	SDP       string                      `json:"sdp,omitempty"`
 	Candidate *pionwebrtc.ICECandidateInit `json:"candidate,omitempty"`
 	Text      string                      `json:"text,omitempty"` // used for transcript message

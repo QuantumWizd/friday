@@ -177,6 +177,7 @@ func run() error {
 	insightsEngine := insights.New(spClient, ghClient, gmClient, opClient, sysMon)
 	intHandler := api.NewIntegrationHandler(sysMon, ghClient, spClient, gmClient, opClient, newsClient, insightsEngine, log)
 	voiceHandler.SetIntegrationHandler(intHandler)
+	peerFactory.SetInsightsEngine(insightsEngine)
 
 	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, store, log)
 
