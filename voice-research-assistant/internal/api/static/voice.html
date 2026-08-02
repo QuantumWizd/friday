@@ -433,35 +433,37 @@ body.s-speaking  .state-hint  { color:#1040a0; }
    regardless of where each rule they touch is defined above) ══ */
 @media (max-width: 768px) {
   /* html/body have overflow:hidden globally for the fixed 3-column desktop
-     layout, but the mobile layout stacks 7 cards taller than one screen —
-     without this, everything past the first screenful is unreachable. */
+     layout. Mobile only shows the orb + chat dock now, but keep this as a
+     safety net (e.g. very short screens, modals) rather than relying on
+     everything fitting exactly. */
   html, body { overflow-y: auto; overflow-x: hidden; height: auto; }
 
   .chat-dock {
     bottom: calc(12px + env(safe-area-inset-bottom));
     padding-bottom: 8px;
   }
+  /* Mobile is orb + chat input only — no integration cards, no suggestion box. */
+  .col-side { display: none !important; }
+  .insights-strip { display: none !important; }
+
   .dashboard {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
     overflow-y: visible; overflow-x: hidden;
-    height: auto; min-height: 100vh;
+    height: 100vh;
     padding: 12px;
     padding-bottom: calc(96px + env(safe-area-inset-bottom)); /* clear the fixed chat dock */
     gap: 12px;
   }
-  .col { display: contents; }
   .col-center {
-    order: -1;
     display: flex !important;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
+    height: 100%;
     gap: 12px;
-    padding: 20px 0 8px;
   }
   #friday-canvas { width: 220px !important; height: 220px !important; }
-  .card { flex: none !important; }
-  .card-sp .album-wrap { aspect-ratio: 16/9; }
 
   /* Touch targets under ~44px are hard to tap accurately on a phone. */
   .chat-dock .dock-btn { width: 46px; height: 46px; font-size: 17px; }
@@ -489,7 +491,7 @@ body.s-speaking  .state-hint  { color:#1040a0; }
 <div class="dashboard">
 
   <!-- ─── LEFT ─── -->
-  <div class="col">
+  <div class="col col-side">
 
     <!-- SPOTIFY -->
     <div class="card card-sp" onclick="openModal('sp')">
@@ -585,7 +587,7 @@ body.s-speaking  .state-hint  { color:#1040a0; }
   </div>
 
   <!-- ─── RIGHT ─── -->
-  <div class="col">
+  <div class="col col-side">
 
     <!-- GITHUB -->
     <div class="card card-gh" onclick="openModal('gh')">
