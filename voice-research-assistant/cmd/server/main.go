@@ -26,6 +26,7 @@ import (
 	ghclient "github.com/raghulr/voice-research-assistant/internal/integrations/github"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/news"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/ntfy"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
@@ -136,9 +137,16 @@ func run() error {
 		log.Info("google tools disabled — set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable")
 	}
 
+	ntfyClient := ntfy.New(cfg.Integrations.NtfyTopic)
+	if ntfyClient.IsConfigured() {
+		log.Info("ntfy push notifications enabled")
+	} else {
+		log.Info("ntfy push notifications disabled — set NTFY_TOPIC to enable BRD-ready alerts")
+	}
+
 	// Shared across the HTTP and WebRTC turn-handling paths so a "planning mode"
 	// session behaves identically regardless of which one the browser is using.
-	planningMgr := planning.NewManager(store, log)
+	planningMgr := planning.NewManager(store, ntfyClient, log)
 
 	voiceHandler := api.NewVoiceHandler(stt, tts, orch, namedLLMs, store, mem, p, planningMgr, googleClient, reminderSvc, log)
 	googleHandler := api.NewGoogleHandler(googleClient, log)

@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/integrations/ntfy"
 	"github.com/raghulr/voice-research-assistant/internal/models"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
 	"github.com/raghulr/voice-research-assistant/internal/tools"
@@ -57,16 +58,19 @@ type Manager struct {
 	history map[uuid.UUID][]Turn
 
 	storage *storage.Storage
+	ntfy    *ntfy.Client
 	logger  *zap.Logger
 }
 
 // NewManager creates a planning Manager. store may be nil (training-data logging
-// becomes a no-op); logger may be nil (BRD-generation logging becomes a no-op).
-func NewManager(store *storage.Storage, logger *zap.Logger) *Manager {
+// becomes a no-op); logger may be nil (BRD-generation logging becomes a no-op);
+// notifier may be nil or unconfigured (BRD-ready push notification becomes a no-op).
+func NewManager(store *storage.Storage, notifier *ntfy.Client, logger *zap.Logger) *Manager {
 	return &Manager{
 		active:  make(map[uuid.UUID]string),
 		history: make(map[uuid.UUID][]Turn),
 		storage: store,
+		ntfy:    notifier,
 		logger:  logger,
 	}
 }
@@ -312,6 +316,18 @@ func (m *Manager) saveBRDToDB(ctx context.Context, projectName, transcript, subp
 	}
 	if m.logger != nil {
 		m.logger.Info("planning: BRD saved to database", zap.String("project", projectName), zap.Int("version", version))
+	}
+
+	// Push a notification now that the BRD actually exists in the database —
+	// this is the real "done" point. Generation runs as a background subprocess
+	// that can take a minute or more, so by the time it finishes the user may
+	// well have closed the tab or walked away; this reaches them regardless.
+	if m.ntfy != nil && m.ntfy.IsConfigured() {
+		title := "BRD Ready"
+		msg := fmt.Sprintf("%s (v%d) has been generated and saved.", strings.ReplaceAll(projectName, "_", " "), version)
+		if err := m.ntfy.Notify(ctx, title, msg); err != nil && m.logger != nil {
+			m.logger.Warn("planning: ntfy notification failed", zap.Error(err))
+		}
 	}
 }
 

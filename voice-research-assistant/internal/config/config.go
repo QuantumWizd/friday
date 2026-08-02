@@ -39,6 +39,8 @@ type IntegrationsConfig struct {
 	// OpenProject
 	OpenProjectURL    string
 	OpenProjectAPIKey string
+	// ntfy.sh push notifications (e.g. BRD-ready alerts)
+	NtfyTopic string
 }
 
 type ServerConfig struct {
@@ -183,6 +185,7 @@ func Load() (*Config, error) {
 			SteamUserID:         getEnv("STEAM_USER_ID", ""),
 			OpenProjectURL:      getEnv("OPENPROJECT_URL", ""),
 			OpenProjectAPIKey:   getEnv("OPENPROJECT_API_KEY", ""),
+			NtfyTopic:           getEnv("NTFY_TOPIC", ""),
 		},
 	}
 
