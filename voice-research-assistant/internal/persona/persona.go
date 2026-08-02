@@ -58,6 +58,27 @@ func (p *Persona) SetGemma(baseURL, apiKey, model string) {
 	p.model = model
 }
 
+// VoicePrompt returns a short persona description meant to be injected into
+// EVERY conversation prompt, not just ones classified as "personal". Without
+// this, only identity questions ("who are you") ever hear about the persona
+// at all — every research/follow-up question gets a completely generic,
+// characterless system prompt, which is why the assistant can feel flat.
+func (p *Persona) VoicePrompt() string {
+	if p.AIName == "" {
+		return ""
+	}
+	owner := p.OwnerName
+	if owner == "" {
+		owner = "your user"
+	}
+	return fmt.Sprintf(
+		"You are %s, %s's personal AI assistant. %s "+
+			"Speak as yourself — %s, not a generic assistant — with warmth and personality. "+
+			"Stay concise, since this is spoken aloud.",
+		p.AIName, owner, p.AIPersonality, p.AIName,
+	)
+}
+
 // Classify sends the question to Ollama and returns:
 //   - answer, true  → personal question, answer is Friday's response
 //   - "",    false  → research/factual question, should go to research pipeline

@@ -119,6 +119,9 @@ func run() error {
 		p.SetGemma(cfg.Gemma.BaseURL, cfg.Gemma.APIKey, cfg.Gemma.Model)
 		log.Info("persona loaded", zap.String("ai_name", p.AIName), zap.Int("personal_qa", len(p.PersonalQA)))
 	}
+	// Inject persona into every AgentAnswer call, not just questions
+	// classified as "personal" — otherwise research answers stay generic.
+	orch.SetPersonaVoice(p.VoicePrompt())
 
 	// Google Calendar + Gmail (optional — only active when GOOGLE_CLIENT_ID is set)
 	var googleClient *googletools.Client

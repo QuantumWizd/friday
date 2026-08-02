@@ -31,6 +31,8 @@ type Orchestrator struct {
 	storage *storage.Storage
 	cfg     *config.SecurityConfig
 	logger  *zap.Logger
+
+	personaVoice string // set once via SetPersonaVoice during startup, before serving requests
 }
 
 func New(search tools.SearchTool, fetch tools.FetchTool, llm tools.LLMTool, mem *memory.Memory, storage *storage.Storage, cfg *config.SecurityConfig, logger *zap.Logger) *Orchestrator {
@@ -43,6 +45,14 @@ func New(search tools.SearchTool, fetch tools.FetchTool, llm tools.LLMTool, mem 
 		cfg:     cfg,
 		logger:  logger,
 	}
+}
+
+// SetPersonaVoice injects the assistant's persona/character into every
+// AgentAnswer call, not just questions classified as "personal" — without
+// this, only identity questions ever hear about who the assistant is meant
+// to be, and everything else gets a flat, generic system prompt.
+func (o *Orchestrator) SetPersonaVoice(voice string) {
+	o.personaVoice = voice
 }
 
 func (o *Orchestrator) Research(ctx context.Context, query string, maxSources int) (*models.ResearchResponse, error) {
