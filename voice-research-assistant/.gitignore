@@ -10,7 +10,7 @@
 /server
 /friday-server
 /finetune
-/spotify-auth
+# /spotify-auth
 bin/
 *.test
 
