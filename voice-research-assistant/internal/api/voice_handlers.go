@@ -26,6 +26,12 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/voice"
 )
 
+// agentFailureMessage is spoken/captioned in place of a real answer whenever
+// AgentAnswer fails (LLM rate-limited, timed out, etc.) — so the browser gets
+// a spoken explanation instead of silently sliding from "thinking" back to
+// "sleeping" as if the question was never heard.
+const agentFailureMessage = "Sorry, I hit a snag reaching my brain just now — give it a moment and try again."
+
 // activeTurn tracks the in-progress Q&A for one session turn.
 // It is flushed to the DB when the user says "next question".
 type activeTurn struct {
@@ -311,7 +317,16 @@ func (h *VoiceHandler) handleQuestionText(w http.ResponseWriter, r *http.Request
 	// ADK+RAG: run the agentic tool-use loop
 	answer, err := h.orchestrator.AgentAnswer(r.Context(), question, history, memEntries)
 	if err != nil {
-		h.respondError(w, http.StatusInternalServerError, "research failed: "+err.Error())
+		// Respond 200 with a friendly fallback answer instead of an HTTP error —
+		// askText() on the frontend only ever reads current_answer, so an error
+		// response is indistinguishable from "no answer at all" and the UI just
+		// goes quiet. See agentFailureMessage for the full rationale.
+		h.logger.Error("agent answer failed", zap.Error(err))
+		h.respondJSON(w, http.StatusOK, map[string]interface{}{
+			"action":         "answer_failed",
+			"transcript":     question,
+			"current_answer": agentFailureMessage,
+		})
 		return
 	}
 
@@ -527,12 +542,15 @@ func (h *VoiceHandler) handleQuestion(w http.ResponseWriter, r *http.Request, se
 	// ADK+RAG: run the agentic tool-use loop
 	answer, err := h.orchestrator.AgentAnswer(r.Context(), question, history, memEntries)
 	if err != nil {
+		// Speak the failure instead of just returning an HTTP error — otherwise
+		// the browser sits in "thinking" with no signal at all, then silently
+		// resets to sleeping once the fetch resolves, which looks exactly like
+		// Friday just ignored the question.
 		h.logger.Error("agent answer failed", zap.Error(err))
-		h.respondError(w, http.StatusInternalServerError, "research failed: "+err.Error())
-		return
+		answer = agentFailureMessage
 	}
 
-	if h.storage != nil {
+	if h.storage != nil && err == nil {
 		go func() {
 			record := &models.TrainingDataRecord{
 				ID:        uuid.New(),
@@ -549,25 +567,28 @@ func (h *VoiceHandler) handleQuestion(w http.ResponseWriter, r *http.Request, se
 		}()
 	}
 
-	responses := []models.ModelResponse{{Provider: "gemma", Model: "agentic", Text: answer}}
+	spokenAnswer := answer
+	if err == nil {
+		responses := []models.ModelResponse{{Provider: "gemma", Model: "agentic", Text: answer}}
 
-	h.mu.Lock()
-	h.turns[sessionID]++
-	turn := &activeTurn{
-		TurnNumber:       h.turns[sessionID],
-		Question:         question,
-		ModelResponses:   responses,
-		CurrentIndex:     0,
-		CurrentAnswer:    answer,
-		SelectedProvider: "gemma",
+		h.mu.Lock()
+		h.turns[sessionID]++
+		turn := &activeTurn{
+			TurnNumber:       h.turns[sessionID],
+			Question:         question,
+			ModelResponses:   responses,
+			CurrentIndex:     0,
+			CurrentAnswer:    answer,
+			SelectedProvider: "gemma",
+		}
+		h.active[sessionID] = turn
+		h.mu.Unlock()
+
+		// Store Q+A so follow-up questions ("explain more", "give an example") have context.
+		h.appendRecentTurn(sessionID, question, answer)
+
+		spokenAnswer = fmt.Sprintf("%s  — Speak a correction or say 'next question' when done.", clamp(answer, 2800))
 	}
-	h.active[sessionID] = turn
-	h.mu.Unlock()
-
-	// Store Q+A so follow-up questions ("explain more", "give an example") have context.
-	h.appendRecentTurn(sessionID, question, answer)
-
-	spokenAnswer := fmt.Sprintf("%s  — Speak a correction or say 'next question' when done.", clamp(answer, 2800))
 	audio, _ := h.tts.Speak(r.Context(), spokenAnswer)
 
 	h.respondJSON(w, http.StatusOK, map[string]interface{}{

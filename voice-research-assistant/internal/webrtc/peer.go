@@ -273,8 +273,11 @@ func (p *Peer) triggerTranscription(ctx context.Context, opusPayloads [][]byte) 
 	memEntries, _ := p.memory.Search(ctx, transcript, 3)
 	answer, err := p.orchestrator.AgentAnswer(ctx, transcript, history, memEntries)
 	if err != nil {
+		// Speak the failure instead of just sending answer_done silently —
+		// otherwise the browser goes from "thinking" straight back to
+		// "sleeping" with zero indication anything went wrong.
 		p.logger.Warn("webrtc: agent answer failed", zap.Error(err))
-		p.sendSig(signalingMsg{Type: "answer_done"})
+		p.speakAndFinish(ctx, "Sorry, I hit a snag reaching my brain just now — give it a moment and try again.")
 		return
 	}
 	p.appendRecentTurn(transcript, answer)
