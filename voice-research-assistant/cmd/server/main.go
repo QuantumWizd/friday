@@ -93,7 +93,10 @@ func run() error {
 		log.Info("voice STT: using Groq Whisper (free tier)")
 	}
 	stt := voice.NewSTT(sttKey)
-	tts := voice.NewTTS("")
+	// LLM_API_KEY (per tts.go's provider doc) wires up the OpenAI TTS fallback —
+	// previously hardcoded to "" here, silently disabling it regardless of any
+	// key being set, leaving no real fallback if ElevenLabs ever fails.
+	tts := voice.NewTTS(os.Getenv("LLM_API_KEY"))
 	log.Info("voice TTS provider", zap.String("provider", tts.Provider()))
 
 	// LLM pool — Gemma via Google AI Studio (free)

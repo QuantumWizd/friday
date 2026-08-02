@@ -80,8 +80,17 @@ type Peer struct {
 func (f *PeerFactory) New(sessionID uuid.UUID, sigConn *websocket.Conn) (*Peer, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	// pion WebRTC configuration — no STUN needed for localhost
-	config := pionwebrtc.Configuration{}
+	// pion WebRTC configuration. STUN is required once this runs anywhere
+	// other than localhost — without it, browsers behind NAT (basically
+	// everyone: home wifi, mobile data, corporate networks) can't negotiate
+	// a direct connection at all, and silently fall back to the much
+	// slower, non-streaming HTTP recording path instead.
+	config := pionwebrtc.Configuration{
+		ICEServers: []pionwebrtc.ICEServer{
+			{URLs: []string{"stun:stun.l.google.com:19302"}},
+			{URLs: []string{"stun:stun1.l.google.com:19302"}},
+		},
+	}
 	api := pionwebrtc.NewAPI()
 	pc, err := api.NewPeerConnection(config)
 	if err != nil {

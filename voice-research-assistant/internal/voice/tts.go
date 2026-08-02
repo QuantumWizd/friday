@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -82,22 +83,31 @@ func (t *TTS) Speak(ctx context.Context, text string) ([]byte, error) {
 	if t.kokoroURL != "" {
 		if data, err := t.speakKokoro(ctx, text); err == nil {
 			return data, nil
+		} else {
+			log.Printf("tts: kokoro failed, falling back: %v", err)
 		}
 	}
 
 	if t.elevenLabsKey != "" {
 		if data, err := t.speakElevenLabs(ctx, text); err == nil {
 			return data, nil
+		} else {
+			log.Printf("tts: elevenlabs failed, falling back: %v", err)
 		}
 	}
 
 	if t.openai != nil {
 		if data, err := t.speakOpenAI(ctx, text); err == nil {
 			return data, nil
+		} else {
+			log.Printf("tts: openai failed, falling back to macos say: %v", err)
 		}
 	}
 
-	// macOS built-in say command — always available, zero cost
+	// macOS built-in say command — always available, zero cost, but only
+	// works when the process is actually running on macOS. On a Linux
+	// container (Docker/Railway) with no other provider configured, this
+	// will fail outright — see speakMacOS.
 	return speakMacOS(ctx, text)
 }
 
@@ -137,7 +147,12 @@ func (t *TTS) speakKokoro(ctx context.Context, text string) ([]byte, error) {
 		"response_format": "mp3",
 	})
 
-	ctx2, cancel := context.WithTimeout(ctx, 60*time.Second)
+	// Short timeout deliberately — Kokoro is a self-hosted sibling container
+	// that typically doesn't exist outside local/docker-compose setups (e.g.
+	// not on a single-service Railway deploy), so a bad/stale KOKORO_URL
+	// should fail fast and fall through to the next provider, not eat up to
+	// a minute of a real user's turn.
+	ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx2, "POST", t.kokoroURL+"/v1/audio/speech", bytes.NewReader(body))
@@ -179,7 +194,7 @@ func (t *TTS) speakElevenLabs(ctx context.Context, text string) ([]byte, error) 
 		},
 	})
 
-	ctx2, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx2, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	url := fmt.Sprintf("https://api.elevenlabs.io/v1/text-to-speech/%s", t.elevenLabsVoice)
