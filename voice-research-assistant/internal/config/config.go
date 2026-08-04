@@ -11,13 +11,36 @@ import (
 )
 
 type Config struct {
-	Server   ServerConfig
-	Database DatabaseConfig
-	Security SecurityConfig
-	Search   SearchConfig
-	LLM      LLMConfig
-	Digest   DigestConfig
-	Logging  LoggingConfig
+	Server       ServerConfig
+	Database     DatabaseConfig
+	Security     SecurityConfig
+	Search       SearchConfig
+	LLM          LLMConfig
+	Gemma        GemmaConfig
+	Groq         GroqConfig
+	Google       GoogleConfig
+	Digest       DigestConfig
+	Logging      LoggingConfig
+	Integrations IntegrationsConfig
+}
+
+// IntegrationsConfig holds API credentials for the 5 dashboard integrations.
+type IntegrationsConfig struct {
+	// GitHub
+	GitHubToken    string
+	GitHubUsername string
+	// Spotify
+	SpotifyClientID     string
+	SpotifyClientSecret string
+	SpotifyRefreshToken string
+	// Steam / Gaming
+	SteamAPIKey  string
+	SteamUserID  string
+	// OpenProject
+	OpenProjectURL    string
+	OpenProjectAPIKey string
+	// ntfy.sh push notifications (e.g. BRD-ready alerts)
+	NtfyTopic string
 }
 
 type ServerConfig struct {
@@ -43,10 +66,24 @@ type SearchConfig struct {
 
 type LLMConfig struct {
 	Provider      string
-	APIKey        string
 	Model         string
-	OllamaBaseURL string // For Ollama provider
-	EnableLogging bool   // Enable training data collection
+	EnableLogging bool
+}
+
+type GemmaConfig struct {
+	BaseURL string // OpenAI-compatible local server, e.g. http://localhost:8080/v1/
+	APIKey  string // empty for local servers
+	Model   string
+}
+
+type GroqConfig struct {
+	APIKey string
+}
+
+type GoogleConfig struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
 }
 
 type DigestConfig struct {
@@ -114,11 +151,22 @@ func Load() (*Config, error) {
 			GoogleSearchID: getEnv("GOOGLE_SEARCH_ID", ""),
 		},
 		LLM: LLMConfig{
-			Provider:      getEnv("LLM_PROVIDER", "openai"),
-			APIKey:        getEnv("LLM_API_KEY", ""),
-			Model:         getEnv("LLM_MODEL", "gpt-4-turbo-preview"),
-			OllamaBaseURL: getEnv("OLLAMA_BASE_URL", "http://localhost:11434"),
+			Provider:      getEnv("LLM_PROVIDER", "gemma"),
+			Model:         getEnv("LLM_MODEL", "gemma-3-4b-it"),
 			EnableLogging: enableLLMLogging,
+		},
+		Gemma: GemmaConfig{
+			BaseURL: getEnv("GEMMA_BASE_URL", "http://localhost:8080/v1/"),
+			APIKey:  getEnv("GEMMA_API_KEY", "none"),
+			Model:   getEnv("LLM_MODEL", "gemma3"),
+		},
+		Groq: GroqConfig{
+			APIKey: getEnv("GROQ_API_KEY", ""),
+		},
+		Google: GoogleConfig{
+			ClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
+			ClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
+			RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/auth/google/callback"),
 		},
 		Digest: DigestConfig{
 			CronSchedule: getEnv("DIGEST_CRON_SCHEDULE", "0 9 * * *"),
@@ -126,6 +174,18 @@ func Load() (*Config, error) {
 		},
 		Logging: LoggingConfig{
 			Level: getEnv("LOG_LEVEL", "info"),
+		},
+		Integrations: IntegrationsConfig{
+			GitHubToken:         getEnv("GITHUB_TOKEN", ""),
+			GitHubUsername:      getEnv("GITHUB_USERNAME", ""),
+			SpotifyClientID:     getEnv("SPOTIFY_CLIENT_ID", ""),
+			SpotifyClientSecret: getEnv("SPOTIFY_CLIENT_SECRET", ""),
+			SpotifyRefreshToken: getEnv("SPOTIFY_REFRESH_TOKEN", ""),
+			SteamAPIKey:         getEnv("STEAM_API_KEY", ""),
+			SteamUserID:         getEnv("STEAM_USER_ID", ""),
+			OpenProjectURL:      getEnv("OPENPROJECT_URL", ""),
+			OpenProjectAPIKey:   getEnv("OPENPROJECT_API_KEY", ""),
+			NtfyTopic:           getEnv("NTFY_TOPIC", ""),
 		},
 	}
 

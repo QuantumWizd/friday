@@ -48,7 +48,7 @@ func TestOrchestrator_Research(t *testing.T) {
 		MaxFetchCount: 5,
 	}
 
-	orch := New(&mockSearch{}, &mockFetch{}, &mockLLM{}, nil, cfg, logger)
+	orch := New(&mockSearch{}, &mockFetch{}, &mockLLM{}, nil, nil, cfg, logger)
 
 	response, err := orch.Research(context.Background(), "test query", 2)
 	if err != nil {
@@ -74,7 +74,7 @@ func TestOrchestrator_Research_EnforcesMaxFetchCount(t *testing.T) {
 		MaxFetchCount: 1,
 	}
 
-	orch := New(&mockSearch{}, &mockFetch{}, &mockLLM{}, nil, cfg, logger)
+	orch := New(&mockSearch{}, &mockFetch{}, &mockLLM{}, nil, nil, cfg, logger)
 
 	response, err := orch.Research(context.Background(), "test query", 10)
 	if err != nil {

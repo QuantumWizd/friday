@@ -92,3 +92,33 @@ type CreateDraftRequest struct {
 type ApproveDraftRequest struct {
 	ApprovedBy string `json:"approved_by"`
 }
+
+// ── Voice session models ──────────────────────────────────────────────────────
+
+type VoiceSession struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Status    string    `json:"status"` // "active" | "completed"
+}
+
+// ModelResponse holds one LLM's answer to a question.
+type ModelResponse struct {
+	Provider string `json:"provider"` // "claude", "openai", "ollama"
+	Model    string `json:"model"`
+	Text     string `json:"text"`
+}
+
+type VoiceTurn struct {
+	ID               uuid.UUID       `json:"id"`
+	SessionID        uuid.UUID       `json:"session_id"`
+	TurnNumber       int             `json:"turn_number"`
+	Question         string          `json:"question"`
+	Answer           string          `json:"answer"`          // original first answer played
+	Corrections      []string        `json:"corrections"`
+	FinalAnswer      string          `json:"final_answer"`    // answer after corrections
+	ModelResponses   []ModelResponse `json:"model_responses"` // all LLM answers
+	SelectedProvider string          `json:"selected_provider,omitempty"` // which model user chose
+	QuestionType     string          `json:"question_type"` // "research" | "personal"
+	CreatedAt        time.Time       `json:"created_at"`
+}

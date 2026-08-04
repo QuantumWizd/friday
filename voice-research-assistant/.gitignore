@@ -1,10 +1,17 @@
 # Binaries
+# (anchored with a leading "/" — unanchored patterns like "server" or
+# "finetune" also matched cmd/server/ and cmd/finetune/, so git silently
+# never tracked those source directories at all)
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-server
+/server
+/friday-server
+/finetune
+# /spotify-auth
+bin/
 *.test
 
 # Environment files

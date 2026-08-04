@@ -1,22 +1,11 @@
-version: '3.8'
-
 services:
-  postgres:
-    image: pgvector/pgvector:pg15
-    container_name: voice-research-postgres
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: voice_research
+
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.2.1
+    container_name: friday-tts
     ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      - "8880:8880"
+    restart: unless-stopped
 
   app:
     build:
@@ -26,16 +15,16 @@ services:
     env_file:
       - .env
     environment:
-      # Override database URL to use docker network
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/voice_research?sslmode=disable
       SERVER_PORT: 8080
       SERVER_HOST: 0.0.0.0
+      KOKORO_URL: http://kokoro:8880
     ports:
       - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
-
-volumes:
-  postgres_data:
+    depends_on:
+      - kokoro
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

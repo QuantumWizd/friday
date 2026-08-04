@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,8 +17,55 @@ type Storage struct {
 	pool *pgxpool.Pool
 }
 
+// urlToDSN converts a postgres:// URL to PostgreSQL DSN keyword=value format.
+// DSN format accepts any password characters without URL-encoding, which fixes
+// the "invalid userinfo" error when Aiven passwords contain @, !, # etc.
+//
+// postgres://user:p@ss!@host:5432/db?sslmode=require
+// →  host=host port=5432 user=user password=p@ss! dbname=db sslmode=require
+func urlToDSN(raw string) string {
+	// Regex extracts each part without relying on net/url
+	// password group (.+?) is non-greedy; we anchor on the LAST @host pattern
+	re := regexp.MustCompile(`^postgres(?:ql)?://([^:]+):(.+)@([^@:/]+):(\d+)/([^?]*)(\?.*)?$`)
+	m := re.FindStringSubmatch(raw)
+	if m == nil {
+		return raw // unrecognised format — pass through unchanged
+	}
+	user := m[1]
+	password := m[2]
+	host := m[3]
+	port := m[4]
+	dbname := m[5]
+	queryStr := strings.TrimPrefix(m[6], "?")
+
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s",
+		host, port, user, dsnQuote(password), dbname)
+
+	// Append query params (e.g. sslmode=require)
+	if queryStr != "" {
+		for _, kv := range strings.Split(queryStr, "&") {
+			parts := strings.SplitN(kv, "=", 2)
+			if len(parts) == 2 {
+				dsn += fmt.Sprintf(" %s=%s", parts[0], dsnQuote(parts[1]))
+			}
+		}
+	}
+	return dsn
+}
+
+// dsnQuote wraps a DSN value in single quotes if it contains spaces,
+// single quotes, or backslashes (the only chars that need escaping in DSN).
+func dsnQuote(s string) string {
+	if strings.ContainsAny(s, " '\\") {
+		s = strings.ReplaceAll(s, `\`, `\\`)
+		s = strings.ReplaceAll(s, `'`, `\'`)
+		return "'" + s + "'"
+	}
+	return s
+}
+
 func New(ctx context.Context, databaseURL string) (*Storage, error) {
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := pgxpool.New(ctx, urlToDSN(databaseURL))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create connection pool: %w", err)
 	}
@@ -30,6 +79,12 @@ func New(ctx context.Context, databaseURL string) (*Storage, error) {
 
 func (s *Storage) Close() {
 	s.pool.Close()
+}
+
+// Pool returns the underlying connection pool so other packages (e.g. memory)
+// can share the same pool without opening a second connection.
+func (s *Storage) Pool() *pgxpool.Pool {
+	return s.pool
 }
 
 func (s *Storage) CreateDraft(ctx context.Context, req *models.CreateDraftRequest) (*models.NoteDraft, error) {
@@ -276,4 +331,91 @@ func (s *Storage) GetAuditLogs(ctx context.Context, limit, offset int) ([]models
 	}
 
 	return logs, nil
+}
+
+// ── Voice session storage ─────────────────────────────────────────────────────
+
+func (s *Storage) CreateVoiceSession(ctx context.Context) (*models.VoiceSession, error) {
+	session := &models.VoiceSession{
+		ID:        uuid.New(),
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+		Status:    "active",
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO voice_sessions (id, created_at, updated_at, status)
+		VALUES ($1, $2, $3, $4)
+	`, session.ID, session.CreatedAt, session.UpdatedAt, session.Status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create voice session: %w", err)
+	}
+	return session, nil
+}
+
+func (s *Storage) SaveVoiceTurn(ctx context.Context, turn *models.VoiceTurn) error {
+	correctionsJSON, _ := json.Marshal(turn.Corrections)
+	modelRespJSON, _ := json.Marshal(turn.ModelResponses)
+	qt := turn.QuestionType
+	if qt == "" {
+		qt = "research"
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO voice_turns
+			(id, session_id, turn_number, question, answer, corrections, final_answer,
+			 model_responses, selected_provider, question_type, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	`, turn.ID, turn.SessionID, turn.TurnNumber,
+		turn.Question, turn.Answer, correctionsJSON, turn.FinalAnswer,
+		modelRespJSON, turn.SelectedProvider, qt, turn.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("failed to save voice turn: %w", err)
+	}
+	_, _ = s.pool.Exec(ctx, `UPDATE voice_sessions SET updated_at=NOW() WHERE id=$1`, turn.SessionID)
+	return nil
+}
+
+func (s *Storage) CompleteVoiceSession(ctx context.Context, sessionID uuid.UUID) error {
+	_, err := s.pool.Exec(ctx,
+		`UPDATE voice_sessions SET status='completed', updated_at=NOW() WHERE id=$1`, sessionID)
+	return err
+}
+
+func (s *Storage) GetVoiceSession(ctx context.Context, sessionID uuid.UUID) (*models.VoiceSession, []models.VoiceTurn, error) {
+	var session models.VoiceSession
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, created_at, updated_at, status FROM voice_sessions WHERE id=$1
+	`, sessionID).Scan(&session.ID, &session.CreatedAt, &session.UpdatedAt, &session.Status)
+	if err != nil {
+		return nil, nil, fmt.Errorf("session not found: %w", err)
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, session_id, turn_number, question, answer, corrections, final_answer,
+		       model_responses, selected_provider, created_at
+		FROM voice_turns WHERE session_id=$1 ORDER BY turn_number ASC
+	`, sessionID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to fetch turns: %w", err)
+	}
+	defer rows.Close()
+
+	var turns []models.VoiceTurn
+	for rows.Next() {
+		var t models.VoiceTurn
+		var correctionsJSON, modelRespJSON []byte
+		if err := rows.Scan(&t.ID, &t.SessionID, &t.TurnNumber,
+			&t.Question, &t.Answer, &correctionsJSON, &t.FinalAnswer,
+			&modelRespJSON, &t.SelectedProvider, &t.CreatedAt); err != nil {
+			return nil, nil, err
+		}
+		if len(correctionsJSON) > 0 {
+			json.Unmarshal(correctionsJSON, &t.Corrections)
+		}
+		if len(modelRespJSON) > 0 {
+			json.Unmarshal(modelRespJSON, &t.ModelResponses)
+		}
+		turns = append(turns, t)
+	}
+
+	return &session, turns, nil
 }

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash /ba
 set -e
 
 DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres@localhost:5432/voice_research?sslmode=disable}"

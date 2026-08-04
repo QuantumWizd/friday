@@ -48,7 +48,7 @@ func NewOllamaLLM(baseURL, model string, storage *storage.Storage, enableLogging
 		baseURL: baseURL,
 		model:   model,
 		httpClient: &http.Client{
-			Timeout: 120 * time.Second, // LLM calls can be slow
+			Timeout: 300 * time.Second, // LLM calls can be slow, especially for summarization
 		},
 		storage:       storage,
 		enableLogging: enableLogging,
@@ -183,8 +183,8 @@ func (l *OllamaLLM) Summarize(ctx context.Context, query string, contents []Fetc
 	for i, content := range contents {
 		// Limit content length to avoid overwhelming the model
 		contentSnippet := content.Content
-		if len(contentSnippet) > 5000 {
-			contentSnippet = contentSnippet[:5000] + "..."
+		if len(contentSnippet) > 3000 {
+			contentSnippet = contentSnippet[:3000] + "..."
 		}
 
 		contentText += fmt.Sprintf("=== Source %d: %s ===\nURL: %s\n%s\n\n",
