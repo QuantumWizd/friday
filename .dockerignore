@@ -1,0 +1,14 @@
+**/node_modules
+**/.env
+**/.env.*
+.git
+apps/server/bin
+apps/server/server
+apps/server/tmp
+apps/server/logs
+apps/server/data
+apps/server/internal/webui/dist/*
+!apps/server/internal/webui/dist/.gitkeep
+apps/server/friday-planner-brd/**/venv
+apps/server/friday-planner-brd/**/.venv
+apps/server/forecaster/.venv

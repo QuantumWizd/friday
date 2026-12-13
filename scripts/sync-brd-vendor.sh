@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copies the canonical BRD-generation files from friday-planner/ into the
-# vendored voice-research-assistant/friday-planner-brd/ subset that Railway
+# vendored apps/server/friday-planner-brd/ subset that Railway
 # actually builds. Run this after touching any file it lists whenever you've
 # changed friday-planner/'s BRD pipeline, then commit both sides together.
 set -euo pipefail

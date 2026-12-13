@@ -1,0 +1,5 @@
+# Friday stock forecaster (ARIMAX, SARIMAX, exponential smoothing, LSTM)
+numpy>=1.26
+pandas>=2.1
+statsmodels>=0.14.2
+torch>=2.3   # CPU build is enough: pip install torch --index-url https://download.pytorch.org/whl/cpu

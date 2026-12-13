@@ -8,9 +8,21 @@ Three components that work together. All save everything to Aiven PostgreSQL so 
 
 Autonomous agent that reads a GitHub issue, plans a fix, writes the code, runs tests, and opens a PR — using MCP servers to interact with GitHub, the filesystem, and the shell.
 
-### [voice-research-assistant/](voice-research-assistant/)
+### [apps/](apps/) — the Friday app (monorepo)
 
-Voice-driven research assistant. Ask a question by speaking or typing, it searches Google (with DuckDuckGo/SearXNG fallback), summarizes the results with a local LLM, and saves everything to the database.
+- **[apps/web/](apps/web/)** — the UI: Svelte 5 + Vite (no SvelteKit). Chat, Stocks, Planner and Developer screens.
+- **[apps/server/](apps/server/)** — the Go API. It embeds the built UI and serves it, so production is one binary / one container.
+
+```bash
+npm install          # once, from the repo root
+make dev             # Go server on :7080 + Vite live reload on http://localhost:7173
+make build && make run   # production build: UI → apps/server/internal/webui/dist, then the server on :7080
+docker build -t friday . # single image (repo root is the build context)
+```
+
+**Stock forecasts** (Stocks → a stock → Forecast): one year of hourly NSE prices → ARIMAX, SARIMAX, exponential smoothing and a PyTorch LSTM → hourly predictions for the next 5 trading sessions, with back-test accuracy and an Excel export. The models run in their own Docker service (`apps/server/forecaster`): `make forecaster` builds and starts it on :7090. On Railway, add it as a second service (root directory `apps/server/forecaster`, variable `PORT=7090`) and set `FRIDAY_FORECASTER_URL=http://${{forecaster.RAILWAY_PRIVATE_DOMAIN}}:7090` on the Friday service. Every forecast and AI decision is saved in Postgres (`stock_forecasts`, `stock_analyses`).
+
+The server (formerly `voice-research-assistant/`) is a voice-driven research assistant. Ask a question by speaking or typing, it searches Google (with DuckDuckGo/SearXNG fallback), summarizes the results with a local LLM, and saves everything to the database.
 
 ### [friday-planner/](friday-planner/)
 
@@ -19,5 +31,5 @@ Voice-driven project planner. Records a planning conversation, then generates a 
 ## Shared Infrastructure
 
 - **Database**: Aiven PostgreSQL (cloud) — all agent actions, LLM interactions, and voice turns are saved here
-- **Local LLM**: Gemma 4B, run locally via LM Studio (`http://localhost:1234/v1`) — coding-agent and voice-research-assistant both default to it
+- **Local LLM**: Gemma 4B, run locally via LM Studio (`http://localhost:1234/v1`) — coding-agent and the Friday server (apps/server) both default to it
 - **LLM Chain**: Claude → OpenAI → local Gemma (falls back in order if one fails or has no credits)

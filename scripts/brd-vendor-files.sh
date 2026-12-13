@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Canonical list of files vendored from friday-planner/ into
-# voice-research-assistant/friday-planner-brd/ for the Railway build (which
+# apps/server/friday-planner-brd/ for the Railway build (which
 # needs a self-contained Docker context and can't reach ../friday-planner/).
 #
 # Deliberately excludes modules/planner_agent.py, modules/voice_input.py and
@@ -21,4 +21,4 @@ BRD_VENDOR_FILES=(
 )
 
 BRD_SRC_DIR="friday-planner"
-BRD_DST_DIR="voice-research-assistant/friday-planner-brd"
+BRD_DST_DIR="apps/server/friday-planner-brd"

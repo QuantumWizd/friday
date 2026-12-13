@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Blocks commits that leave voice-research-assistant/friday-planner-brd/ out
+# Blocks commits that leave apps/server/friday-planner-brd/ out
 # of sync with friday-planner/. Enable once with:
 #   git config core.hooksPath githooks
 set -eu
 
-if git diff --cached --name-only | grep -qE '^(friday-planner/(modules/(config|transcript|brd_generator|gemma_client|__init__)\.py|generate_brd\.py|requirements-brd\.txt)|voice-research-assistant/friday-planner-brd/)'; then
+if git diff --cached --name-only | grep -qE '^(friday-planner/(modules/(config|transcript|brd_generator|gemma_client|__init__)\.py|generate_brd\.py|requirements-brd\.txt)|apps/server/friday-planner-brd/)'; then
   scripts/check-brd-vendor-drift.sh
 fi

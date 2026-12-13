@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails (exit 1) if voice-research-assistant/friday-planner-brd/ has drifted
+# Fails (exit 1) if apps/server/friday-planner-brd/ has drifted
 # from the canonical friday-planner/ files it was vendored from. Wired in as
 # a pre-commit hook (see githooks/pre-commit) so a divergence gets caught
 # before it's committed, not discovered later as a confusing prod/dev split.

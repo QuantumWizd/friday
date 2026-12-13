@@ -1,0 +1,52 @@
+services:
+
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.2.1
+    container_name: friday-tts
+    ports:
+      - "8880:8880"
+    restart: unless-stopped
+
+  # Hourly stock forecaster (ARIMAX, SARIMAX, ETS, PyTorch LSTM).
+  # `make forecaster` starts just this one for local development.
+  forecaster:
+    build:
+      context: ./forecaster
+    container_name: friday-forecaster
+    environment:
+      PORT: 7090
+    ports:
+      - "127.0.0.1:7090:7090"
+    restart: unless-stopped
+
+  app:
+    build:
+      # Repo root: the image builds the Svelte UI (apps/web) and embeds it.
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: voice-research-app
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: 7080
+      SERVER_HOST: 0.0.0.0
+      KOKORO_URL: http://kokoro:8880
+      # Lets this Mac use localhost-only features (stocks account, paper
+      # trading, coding agent) through Docker's port forward. Safe only
+      # because the port below is published on 127.0.0.1.
+      FRIDAY_TRUST_DOCKER_HOST: "1"
+      FRIDAY_FORECASTER_URL: http://forecaster:7090
+    ports:
+      - "127.0.0.1:7080:7080"
+    volumes:
+      # Upstox session + paper-trading book survive rebuilds
+      - ./data:/root/data
+    restart: unless-stopped
+    depends_on:
+      - kokoro
+      - forecaster
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

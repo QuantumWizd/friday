@@ -1,0 +1,58 @@
+# Binaries
+# (anchored with a leading "/" — unanchored patterns like "server" or
+# "finetune" also matched cmd/server/ and cmd/finetune/, so git silently
+# never tracked those source directories at all)
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/server
+/friday-server
+/finetune
+# /spotify-auth
+bin/
+*.test
+
+# Environment files
+.env
+.env.local
+.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Database
+*.db
+*.sqlite
+
+# Dependencies
+vendor/
+
+# Build artifacts
+dist/
+build/
+
+# Stock analyzer: Upstox login session + paper-trading book
+/data/
+
+# Built web UI (apps/web → `npm run build` writes here and the server embeds
+# it); only the placeholder is tracked so `go:embed` always has a file.
+!/internal/webui/dist/
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+
+# Stock forecaster Python env (make forecaster)
+/forecaster/.venv/
+__pycache__/

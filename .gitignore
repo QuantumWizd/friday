@@ -1,1 +1,3 @@
 .env
+# JS dependencies (apps/web)
+node_modules/

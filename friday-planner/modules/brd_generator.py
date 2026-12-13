@@ -94,6 +94,11 @@ class BRDGenerator:
             conversation=transcript.as_text(),
             today=date.today().isoformat(),
         )
+        extra = {}
+        if "gpt-oss" in GEMMA_MODEL:
+            # Reasoning model: keep thinking short so the JSON fits, and ask
+            # Groq for JSON mode.
+            extra = {"extra_body": {"reasoning_effort": "low"}, "response_format": {"type": "json_object"}}
         response = self._client.chat.completions.create(
             model=GEMMA_MODEL,
             messages=[
@@ -101,7 +106,8 @@ class BRDGenerator:
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_tokens=4096,
+            max_tokens=8192,
+            **extra,
         )
         raw = extract_content(response)
 

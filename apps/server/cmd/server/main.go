@@ -1,0 +1,396 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/robfig/cron/v3"
+	"go.uber.org/zap"
+
+	"github.com/raghulr/voice-research-assistant/internal/api"
+	"github.com/raghulr/voice-research-assistant/internal/codeagent"
+	"github.com/raghulr/voice-research-assistant/internal/config"
+	"github.com/raghulr/voice-research-assistant/internal/memory"
+	"github.com/raghulr/voice-research-assistant/internal/nim"
+	"github.com/raghulr/voice-research-assistant/internal/orchestrator"
+	"github.com/raghulr/voice-research-assistant/internal/persona"
+	"github.com/raghulr/voice-research-assistant/internal/planning"
+	"github.com/raghulr/voice-research-assistant/internal/reminders"
+	"github.com/raghulr/voice-research-assistant/internal/stocks"
+	"github.com/raghulr/voice-research-assistant/internal/storage"
+	"github.com/raghulr/voice-research-assistant/internal/tools"
+	googletools "github.com/raghulr/voice-research-assistant/internal/tools/google"
+	"github.com/raghulr/voice-research-assistant/internal/voice"
+	"github.com/raghulr/voice-research-assistant/internal/world"
+	ghclient "github.com/raghulr/voice-research-assistant/internal/integrations/github"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/news"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/ntfy"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
+	"github.com/raghulr/voice-research-assistant/internal/insights"
+	rtcpkg "github.com/raghulr/voice-research-assistant/internal/webrtc"
+	"github.com/raghulr/voice-research-assistant/pkg/logger"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+
+	log, err := logger.New(cfg.Logging.Level)
+	if err != nil {
+		return fmt.Errorf("failed to create logger: %w", err)
+	}
+	defer log.Sync()
+
+	ctx := context.Background()
+	store, err := storage.New(ctx, cfg.Database.URL)
+	if err != nil {
+		return fmt.Errorf("failed to create storage: %w", err)
+	}
+	defer store.Close()
+
+	log.Info("database connection established")
+
+	// Initialize Google Custom Search (free tier: 100 queries/day)
+	searchTool := tools.NewPlaceholderSearch()
+	searchTool.SetGoogleCredentials(cfg.Search.GoogleAPIKey, cfg.Search.GoogleSearchID)
+
+	if cfg.Search.GoogleAPIKey != "" && cfg.Search.GoogleSearchID != "" {
+		log.Info("initialized Google Custom Search API (free: 100 queries/day)")
+	} else {
+		log.Warn("Google Custom Search not configured - will show setup instructions when you try to search")
+	}
+
+	fetchTool := tools.NewHTTPFetcher(&cfg.Security)
+
+	// Every call to NVIDIA's hosted models is archived here (nim_calls) as
+	// training data for our own model.
+	nimArchive := nim.NewArchive(store.Pool(), log)
+
+	// LLM — NVIDIA's hosted models (build.nvidia.com, free) when NVIDIA_API_KEY
+	// is set, otherwise Gemma running locally via llama.cpp / LM Studio. Both
+	// speak the OpenAI chat API, so the same client serves either.
+	llmProvider, llmBaseURL, llmAPIKey, llmModel := "gemma", cfg.Gemma.BaseURL, cfg.Gemma.APIKey, cfg.Gemma.Model
+	var llmHTTP *http.Client
+	var llmTemplateKwargs map[string]any
+	if cfg.Nvidia.APIKey != "" {
+		llmProvider, llmBaseURL, llmAPIKey, llmModel = "nvidia", cfg.Nvidia.BaseURL, cfg.Nvidia.APIKey, cfg.Nvidia.Model
+		llmHTTP = nim.NewHTTPClient(nimArchive, 300*time.Second)
+		if !cfg.Nvidia.Thinking {
+			llmTemplateKwargs = map[string]any{"enable_thinking": false}
+		}
+	}
+	// Groq's free tier backs up NVIDIA's when it stalls under load. Its traffic
+	// goes through the same archiving client, so fallback answers are saved too.
+	var groqLLM *tools.GemmaLLM
+	if llmProvider == "nvidia" && cfg.Groq.APIKey != "" && cfg.Groq.FallbackAfter > 0 {
+		groqLLM = tools.NewGemmaLLM("https://api.groq.com/openai/v1", cfg.Groq.APIKey, cfg.Groq.LLMModel, store, false)
+		groqLLM.SetHTTPClient(llmHTTP)
+		log.Info("LLM fallback enabled", zap.String("model", cfg.Groq.LLMModel), zap.Duration("after", cfg.Groq.FallbackAfter))
+	}
+	newLLM := func() *tools.GemmaLLM {
+		l := tools.NewGemmaLLM(llmBaseURL, llmAPIKey, llmModel, store, cfg.LLM.EnableLogging)
+		if llmHTTP != nil {
+			l.SetHTTPClient(llmHTTP)
+		}
+		l.SetChatTemplateKwargs(llmTemplateKwargs)
+		if groqLLM != nil {
+			l.SetFallback(groqLLM, cfg.Groq.FallbackAfter)
+		}
+		return l
+	}
+	llmTool := newLLM()
+	log.Info("initialized LLM", zap.String("provider", llmProvider), zap.String("base_url", llmBaseURL), zap.String("model", llmModel))
+
+	mem := memory.New(store.Pool())
+	log.Info("memory system initialized")
+
+	orch := orchestrator.New(searchTool, fetchTool, llmTool, mem, store, &cfg.Security, log)
+	handler := api.NewHandler(orch, store, log)
+
+	// ── Voice API setup ───────────────────────────────────────────────────────
+	// STT: NVIDIA Riva (wav/ogg) with Groq Whisper as fallback and for webm.
+	stt := voice.NewSTT(cfg.Groq.APIKey)
+	// LLM_API_KEY (per tts.go's provider doc) wires up the OpenAI TTS fallback —
+	// previously hardcoded to "" here, silently disabling it regardless of any
+	// key being set, leaving no real fallback if ElevenLabs ever fails.
+	tts := voice.NewTTS(os.Getenv("LLM_API_KEY"))
+
+	var nimSpeech *nim.Speech
+	if cfg.Nvidia.APIKey != "" && cfg.Nvidia.SpeechEnabled {
+		nimSpeech, err = nim.NewSpeech(cfg.Nvidia.APIKey, nim.SpeechConfig{
+			Server:        cfg.Nvidia.SpeechServer,
+			ASRFunctionID: cfg.Nvidia.ASRFunctionID,
+			ASROffline:    cfg.Nvidia.ASROffline,
+			TTSFunctionID: cfg.Nvidia.TTSFunctionID,
+			Language:      cfg.Nvidia.SpeechLanguage,
+			Voice:         cfg.Nvidia.TTSVoice,
+		}, nimArchive)
+		if err != nil {
+			log.Warn("nvidia speech unavailable", zap.Error(err))
+		} else {
+			defer nimSpeech.Close()
+			stt.SetNVIDIA(nimSpeech)
+			tts.SetNVIDIA(nimSpeech)
+		}
+	}
+	log.Info("voice STT provider", zap.String("provider", stt.Provider()))
+	log.Info("voice TTS provider", zap.String("provider", tts.Provider()))
+
+	nimClient := nim.NewClient(cfg.Nvidia.APIKey, cfg.Nvidia.BaseURL, nimArchive)
+	nimHandler := api.NewNIMHandler(nimClient, nimSpeech, nimArchive, cfg.Nvidia.Model, cfg.Nvidia.EmbedModel, log)
+	if nimClient.Configured() {
+		log.Info("nvidia NIM enabled — all calls archived to nim_calls", zap.String("model", cfg.Nvidia.Model))
+	} else {
+		log.Info("nvidia NIM disabled — set NVIDIA_API_KEY (free at build.nvidia.com) to enable")
+	}
+
+	// Coding agent — NVIDIA model with native tool calling, Groq as backup.
+	// Both go through the archiving client, so every run becomes training data.
+	codeLLM := &codeagent.LLM{
+		BaseURL: cfg.Nvidia.BaseURL, APIKey: cfg.Nvidia.APIKey, Model: cfg.Nvidia.CodeModel,
+		HTTP: nim.NewHTTPClient(nimArchive, 5*time.Minute),
+	}
+	if !cfg.Nvidia.Thinking {
+		codeLLM.TemplateKwargs = map[string]any{"enable_thinking": false}
+	}
+	if cfg.Groq.APIKey != "" {
+		codeLLM.Fallback = &codeagent.LLM{
+			BaseURL: "https://api.groq.com/openai/v1", APIKey: cfg.Groq.APIKey, Model: cfg.Groq.LLMModel,
+			HTTP: codeLLM.HTTP,
+		}
+		codeLLM.FallbackAfter = 3 * cfg.Groq.FallbackAfter // tool-call replies carry whole files
+	}
+	codeHandler := api.NewCodeHandler(codeagent.NewManager(codeLLM), store, log)
+
+	// Semantic memory: NVIDIA embeddings + pgvector (migration 00014), on top
+	// of the keyword search. Older memories get embedded in the background.
+	if nimClient.Configured() {
+		embedModel := cfg.Nvidia.EmbedModel
+		mem.SetEmbedder(func(ctx context.Context, inputs []string, inputType string) ([][]float32, error) {
+			return nimClient.Embed(ctx, embedModel, inputs, inputType)
+		}, func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) })
+		go func() {
+			bctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			n, err := mem.Backfill(bctx)
+			if err != nil {
+				log.Warn("memory: embedding backfill stopped (will resume next start)", zap.Int("embedded", n), zap.Error(err))
+			} else if n > 0 {
+				log.Info("memory: embedded older memories", zap.Int("count", n))
+			}
+		}()
+		log.Info("semantic memory enabled (pgvector)", zap.String("embed_model", embedModel))
+	}
+	log.Info("coding agent ready (localhost only)", zap.String("model", cfg.Nvidia.CodeModel))
+
+	var namedLLMs []orchestrator.NamedLLM
+	namedLLMs = append(namedLLMs, orchestrator.NamedLLM{Provider: llmProvider, Model: llmModel, Tool: newLLM()})
+	log.Info("voice: LLM pool ready", zap.String("provider", llmProvider), zap.String("model", llmModel))
+
+	reminderHub := reminders.NewHub()
+	reminderSvc := reminders.New(store.Pool(), reminderHub, log)
+	reminderSvc.StartPoller(ctx)
+	log.Info("reminder system initialized")
+
+	p, err := persona.Load("persona.json")
+	if err != nil {
+		log.Warn("failed to load persona.json, personal questions will not be answered", zap.Error(err))
+		p = &persona.Persona{AIName: "Friday"}
+	} else {
+		p.SetGemma(llmBaseURL, llmAPIKey, llmModel)
+		// Share the orchestrator's LLM so classification gets the same Groq
+		// fallback — it runs on every message, and a stalled NVIDIA call here
+		// used to add a flat 30s to each reply.
+		p.SetChat(func(ctx context.Context, prompt string) (string, error) {
+			return llmTool.ChatComplete(ctx, []tools.ChatMessage{{Role: "user", Content: prompt}})
+		})
+		log.Info("persona loaded", zap.String("ai_name", p.AIName), zap.Int("personal_qa", len(p.PersonalQA)))
+	}
+	// Inject persona into every AgentAnswer call, not just questions
+	// classified as "personal" — otherwise research answers stay generic.
+	orch.SetPersonaVoice(p.VoicePrompt())
+
+	// Google Calendar + Gmail (optional — only active when GOOGLE_CLIENT_ID is set)
+	var googleClient *googletools.Client
+	if cfg.Google.ClientID != "" && cfg.Google.ClientSecret != "" {
+		googleClient = googletools.NewClient(store.Pool(), cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.Google.RedirectURL)
+		if googleClient.IsAuthorised(ctx) {
+			log.Info("google oauth: already authorised — calendar and gmail ready")
+		} else {
+			log.Info("google oauth: not yet authorised — visit /auth/google to connect", zap.String("redirect_url", cfg.Google.RedirectURL))
+		}
+	} else {
+		log.Info("google tools disabled — set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable")
+	}
+
+	ntfyClient := ntfy.New(cfg.Integrations.NtfyTopic)
+	if ntfyClient.IsConfigured() {
+		log.Info("ntfy push notifications enabled")
+	} else {
+		log.Info("ntfy push notifications disabled — set NTFY_TOPIC to enable BRD-ready alerts")
+	}
+
+	// Shared across the HTTP and WebRTC turn-handling paths so a "planning mode"
+	// session behaves identically regardless of which one the browser is using.
+	planningMgr := planning.NewManager(store, ntfyClient, log)
+
+	voiceHandler := api.NewVoiceHandler(stt, tts, orch, namedLLMs, store, mem, p, planningMgr, googleClient, reminderSvc, log)
+	googleHandler := api.NewGoogleHandler(googleClient, log)
+	reminderHandler := api.NewReminderHandler(reminderSvc, reminderHub, log)
+
+	peerFactory := rtcpkg.NewPeerFactory(stt, tts, orch, mem, store, planningMgr, log)
+	signalingHandler := rtcpkg.NewSignalingHandler(peerFactory, log)
+	log.Info("webrtc: signaling handler registered", zap.String("path", "/ws/voice"))
+
+	// ── Integration clients ──
+	sysMon := sysmonitor.New()
+
+	ghClient := ghclient.New(cfg.Integrations.GitHubToken, cfg.Integrations.GitHubUsername)
+	if cfg.Integrations.GitHubToken != "" {
+		log.Info("github integration enabled", zap.String("username", cfg.Integrations.GitHubUsername))
+	}
+
+	spClient := spotify.New(cfg.Integrations.SpotifyClientID, cfg.Integrations.SpotifyClientSecret, cfg.Integrations.SpotifyRefreshToken)
+	if spClient.IsConfigured() {
+		log.Info("spotify integration enabled")
+	}
+
+	gmClient := gametracker.New(cfg.Integrations.SteamAPIKey, cfg.Integrations.SteamUserID)
+	if gmClient.IsConfigured() {
+		log.Info("gaming integration enabled", zap.String("steam_user", cfg.Integrations.SteamUserID))
+	}
+
+	opClient := openproject.New(cfg.Integrations.OpenProjectURL, cfg.Integrations.OpenProjectAPIKey)
+	if opClient.IsConfigured() {
+		log.Info("openproject integration enabled", zap.String("url", cfg.Integrations.OpenProjectURL))
+	}
+
+	newsClient := news.New()
+	log.Info("news integration enabled")
+
+	insightsEngine := insights.New(spClient, ghClient, gmClient, opClient, sysMon)
+	intHandler := api.NewIntegrationHandler(sysMon, ghClient, spClient, gmClient, opClient, newsClient, insightsEngine, log)
+	voiceHandler.SetIntegrationHandler(intHandler)
+	peerFactory.SetInsightsEngine(insightsEngine)
+
+	// ── Friday Stock Analyzer ──
+	// Upstox candles → indicators (code) → Google News → Groq AI → risk gate.
+	upstox := stocks.NewUpstox(cfg.Stocks.UpstoxAccessToken)
+	go func() {
+		ictx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := upstox.LoadInstruments(ictx); err != nil {
+			log.Warn("stocks: instrument master not loaded — only built-in symbols available", zap.Error(err))
+		} else {
+			log.Info("stocks: NSE instrument master loaded")
+		}
+	}()
+	stockAnalyst := stocks.NewAnalyst(cfg.Groq.APIKey, cfg.Stocks.GroqModel)
+	if !stockAnalyst.Configured() {
+		log.Warn("stocks: GROQ_API_KEY not set — AI analysis disabled, technicals still work")
+	}
+	stockSvc := stocks.NewService(upstox, stocks.NewNewsFetcher(), stockAnalyst)
+	upstoxAccount := stocks.NewAccount(cfg.Stocks.UpstoxAPIKey, cfg.Stocks.UpstoxAPISecret, cfg.Stocks.UpstoxRedirectURL, cfg.Stocks.DataDir)
+	stockSvc.AttachAccount(upstoxAccount, stocks.NewPaperBook(cfg.Stocks.DataDir))
+	if upstoxAccount.Configured() {
+		log.Info("stocks: Upstox login enabled (read-only)", zap.String("redirect_url", cfg.Stocks.UpstoxRedirectURL), zap.Bool("connected", upstoxAccount.Status().Connected))
+	} else {
+		log.Info("stocks: Upstox login disabled — set UPSTOX_API_KEY and UPSTOX_API_SECRET to connect your demat account")
+	}
+	stockSvc.Forecaster = stocks.NewForecaster(os.Getenv("FRIDAY_FORECASTER_URL"), os.Getenv("FRIDAY_FORECASTER_PATH"), os.Getenv("FRIDAY_FORECAST_PYTHON"))
+	if stockSvc.Forecaster.Available() {
+		log.Info("stocks: hourly forecaster (ARIMAX, SARIMAX, ETS, LSTM)", zap.String("runs_on", stockSvc.Forecaster.Where()))
+	} else {
+		log.Warn("stocks: forecasts disabled — run `make forecaster` and set FRIDAY_FORECASTER_URL=http://localhost:7090")
+	}
+	if err := store.EnsureStockTables(ctx); err != nil {
+		log.Warn("stocks: could not create prediction tables — forecasts and AI decisions won't be saved", zap.Error(err))
+	}
+	stockHandler := api.NewStockHandler(stockSvc, store, log)
+	log.Info("stock analyzer ready at /stocks", zap.String("ai_model", cfg.Stocks.GroqModel))
+
+	// World + Sky pages: REST Countries, OpenWeather, NewsAPI, NASA (keys optional).
+	worldClient := world.New(world.Config{
+		RestCountriesKey: os.Getenv("RESTCOUNTRIES_API_KEY"),
+		OpenWeatherKey:   os.Getenv("OPENWEATHER_API_KEY"),
+		NewsAPIKey:       os.Getenv("NEWSAPI_KEY"),
+		NASAKey:          os.Getenv("NASA_API_KEY"),
+	})
+	log.Info("world + sky pages ready", zap.Any("keys", worldClient.Status()))
+	worldHandler := api.NewWorldHandler(worldClient)
+
+	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, store, log)
+
+	if cfg.Digest.CronSchedule != "" && len(cfg.Digest.Sources) > 0 {
+		c := cron.New()
+		_, err := c.AddFunc(cfg.Digest.CronSchedule, func() {
+			log.Info("running daily digest job")
+			drafts, err := orch.DigestSources(context.Background(), cfg.Digest.Sources)
+			if err != nil {
+				log.Error("daily digest job failed", zap.Error(err))
+				return
+			}
+			log.Info("daily digest job completed", zap.Int("drafts_created", len(drafts)))
+		})
+		if err != nil {
+			log.Warn("failed to schedule daily digest", zap.Error(err))
+		} else {
+			c.Start()
+			defer c.Stop()
+			log.Info("daily digest job scheduled", zap.String("schedule", cfg.Digest.CronSchedule))
+		}
+	}	
+
+	server := &http.Server{
+		Addr:         fmt.Sprintf("%s:%s", cfg.Server.Host, cfg.Server.Port),
+		Handler:      router,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 360 * time.Second, // LLM calls can take 4-5+ minutes with local models
+		IdleTimeout:  120 * time.Second,
+	}
+
+	serverErrors := make(chan error, 1)
+	go func() {
+		log.Info("starting server", zap.String("addr", server.Addr))
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	shutdown := make(chan os.Signal, 1)
+	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM)
+
+	select {
+	case err := <-serverErrors:
+		return fmt.Errorf("server error: %w", err)
+	case sig := <-shutdown:
+		log.Info("shutting down", zap.String("signal", sig.String()))
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(ctx); err != nil {
+			server.Close()
+			return fmt.Errorf("graceful shutdown failed: %w", err)
+		}
+
+		log.Info("shutdown complete")
+	}
+
+	return nil
+}
