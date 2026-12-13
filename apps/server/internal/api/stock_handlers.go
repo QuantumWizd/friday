@@ -34,10 +34,10 @@ func NewStockHandler(svc *stocks.Service, store *storage.Storage, logger *zap.Lo
 }
 
 func (h *StockHandler) Routes(r chi.Router) {
-	// Demat account (read-only) and paper trading: localhost only, since the
-	// server has no auth and these expose the user's portfolio.
+	// Demat account (read-only) and paper trading: localhost only, or a
+	// logged-in session when the password gate (FRIDAY_PASSWORD) is on.
 	r.Group(func(r chi.Router) {
-		r.Use(customMiddleware.LocalOnly)
+		r.Use(customMiddleware.LocalOrAuth)
 		r.Get("/account/status", h.AccountStatus)
 		r.Get("/account/holdings", h.Holdings)
 		r.Get("/account/positions", h.Positions)
@@ -158,7 +158,7 @@ func (h *StockHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 
 // AuthRoutes mounts /auth/upstox/login and /auth/upstox/callback.
 func (h *StockHandler) AuthRoutes(r chi.Router) {
-	r.Use(customMiddleware.LocalNav)
+	r.Use(customMiddleware.LocalNavOrAuth)
 	r.Get("/login", h.Login)
 	r.Get("/callback", h.Callback)
 }

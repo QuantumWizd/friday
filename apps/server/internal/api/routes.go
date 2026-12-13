@@ -22,6 +22,17 @@ func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *Go
 	r.Use(customMiddleware.RequestID)
 	r.Use(customMiddleware.AuditLogger(store, logger))
 
+	// Optional password gate (only when FRIDAY_PASSWORD is set).
+	auth := customMiddleware.NewAuth()
+	if auth.Enabled() {
+		logger.Info("password gate enabled")
+		r.Get("/login", auth.Login)
+		r.Post("/login", auth.Login)
+		r.Post("/logout", auth.Logout)
+		r.Get("/logout", auth.Logout)
+	}
+	r.Use(auth.Middleware)
+
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/research", handler.Research)
 
