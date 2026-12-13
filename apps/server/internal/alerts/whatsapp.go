@@ -22,12 +22,14 @@ import (
 // an approved template. Set WHATSAPP_TEMPLATE to the template name; its body
 // must take exactly two variables: {{1}} = the alert text, {{2}} = the link,
 // e.g.  "Friday alert: {{1}} — open {{2}} to review and act."
+// Create it with numbered ({{1}}, {{2}}) variables, not named ones.
 // Without WHATSAPP_TEMPLATE a plain text message is sent, which WhatsApp only
 // delivers if you messaged the business number in the last 24 hours (handy
 // for first-time testing).
 type WhatsApp struct {
 	Token, PhoneNumberID, To string
 	Template, Lang           string
+	APIVersion               string
 	http                     *http.Client
 }
 
@@ -36,7 +38,12 @@ func NewWhatsAppFromEnv() *WhatsApp {
 	if lang == "" {
 		lang = "en"
 	}
+	ver := os.Getenv("WHATSAPP_API_VERSION")
+	if ver == "" {
+		ver = "v23.0"
+	}
 	return &WhatsApp{
+		APIVersion:    ver,
 		Token:         os.Getenv("WHATSAPP_TOKEN"),
 		PhoneNumberID: os.Getenv("WHATSAPP_PHONE_NUMBER_ID"),
 		To:            strings.TrimPrefix(strings.TrimSpace(os.Getenv("WHATSAPP_TO")), "+"),
@@ -90,7 +97,7 @@ func (w *WhatsApp) Send(ctx context.Context, text, link string) error {
 		return fmt.Errorf("whatsapp not configured")
 	}
 	b, _ := json.Marshal(w.payload(text, link))
-	url := "https://graph.facebook.com/v21.0/" + w.PhoneNumberID + "/messages"
+	url := "https://graph.facebook.com/" + w.APIVersion + "/" + w.PhoneNumberID + "/messages"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
 	if err != nil {
 		return err
