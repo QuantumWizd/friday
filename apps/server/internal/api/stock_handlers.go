@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -25,8 +26,24 @@ type StockHandler struct {
 	store  *storage.Storage // forecasts + AI decisions are saved here (nil = not saved)
 	logger *zap.Logger
 
+	// TestAlert sends a test notification (set from main when alerts are on).
+	TestAlert func(ctx context.Context) error
+
 	savedMu sync.Mutex
 	savedAt map[string]time.Time // last AI analysis saved per symbol
+}
+
+// AlertTest sends a test alert on the configured channel(s).
+func (h *StockHandler) AlertTest(w http.ResponseWriter, r *http.Request) {
+	if h.TestAlert == nil {
+		h.json(w, 503, map[string]string{"error": "alerts are not set up"})
+		return
+	}
+	if err := h.TestAlert(r.Context()); err != nil {
+		h.json(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	h.json(w, 200, map[string]string{"status": "sent"})
 }
 
 func NewStockHandler(svc *stocks.Service, store *storage.Storage, logger *zap.Logger) *StockHandler {
@@ -47,6 +64,7 @@ func (h *StockHandler) Routes(r chi.Router) {
 		r.Get("/paper/suggest/{symbol}", h.PaperSuggest)
 		r.Post("/paper/order", h.PaperOrder)
 		r.Post("/paper/reset", h.PaperReset)
+		r.Post("/alerts/test", h.AlertTest)
 	})
 
 	r.Get("/status", h.Status)

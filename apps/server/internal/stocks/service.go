@@ -64,6 +64,10 @@ type Service struct {
 	Account *Account
 	Paper   *PaperBook
 
+	// OnPaperExit, when set, is told (asynchronously) about paper positions
+	// auto-closed at their stop-loss or target.
+	OnPaperExit func([]PaperTrade)
+
 	// Forecaster runs the hourly ARIMAX/SARIMAX/ETS/LSTM models (forecast.go).
 	Forecaster *Forecaster
 
@@ -323,11 +327,19 @@ func (s *Service) livePrices(ctx context.Context, syms []string) map[string]floa
 	return out
 }
 
+// LivePrices is livePrices for other packages (the alert watcher).
+func (s *Service) LivePrices(ctx context.Context, syms []string) map[string]float64 {
+	return s.livePrices(ctx, syms)
+}
+
 // PaperSummary marks paper positions to market, closing any whose
 // stop-loss or target was hit.
 func (s *Service) PaperSummary(ctx context.Context) (PaperSummary, []PaperTrade) {
 	prices := s.livePrices(ctx, s.Paper.Symbols())
 	exits := s.Paper.CheckExits(prices)
+	if len(exits) > 0 && s.OnPaperExit != nil {
+		go s.OnPaperExit(exits)
+	}
 	return s.Paper.Summary(prices), exits
 }
 

@@ -12,9 +12,18 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/alerts"
 	"github.com/raghulr/voice-research-assistant/internal/api"
 	"github.com/raghulr/voice-research-assistant/internal/codeagent"
 	"github.com/raghulr/voice-research-assistant/internal/config"
+	"github.com/raghulr/voice-research-assistant/internal/insights"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
+	ghclient "github.com/raghulr/voice-research-assistant/internal/integrations/github"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/news"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/ntfy"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
+	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/nim"
 	"github.com/raghulr/voice-research-assistant/internal/orchestrator"
@@ -26,16 +35,8 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/tools"
 	googletools "github.com/raghulr/voice-research-assistant/internal/tools/google"
 	"github.com/raghulr/voice-research-assistant/internal/voice"
-	"github.com/raghulr/voice-research-assistant/internal/world"
-	ghclient "github.com/raghulr/voice-research-assistant/internal/integrations/github"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/news"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/ntfy"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
-	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
-	"github.com/raghulr/voice-research-assistant/internal/insights"
 	rtcpkg "github.com/raghulr/voice-research-assistant/internal/webrtc"
+	"github.com/raghulr/voice-research-assistant/internal/world"
 	"github.com/raghulr/voice-research-assistant/pkg/logger"
 )
 
@@ -324,6 +325,16 @@ func run() error {
 		log.Warn("stocks: could not create prediction tables — forecasts and AI decisions won't be saved", zap.Error(err))
 	}
 	stockHandler := api.NewStockHandler(stockSvc, store, log)
+
+	// Price alerts: WhatsApp (Meta Cloud API) with ntfy as fallback.
+	alertWatcher := alerts.New(stockSvc, store, ntfyClient, cfg.Stocks.DataDir, log)
+	if alertWatcher.Enabled() {
+		stockSvc.OnPaperExit = alertWatcher.PaperExits
+		stockHandler.TestAlert = alertWatcher.SendTest
+		go alertWatcher.Run(context.Background(), 3*time.Minute)
+	} else {
+		log.Info("alerts: no channel configured — set WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TO (or NTFY_TOPIC)")
+	}
 	log.Info("stock analyzer ready at /stocks", zap.String("ai_model", cfg.Stocks.GroqModel))
 
 	// World + Sky pages: REST Countries, OpenWeather, NewsAPI, NASA (keys optional).
@@ -356,7 +367,7 @@ func run() error {
 			defer c.Stop()
 			log.Info("daily digest job scheduled", zap.String("schedule", cfg.Digest.CronSchedule))
 		}
-	}	
+	}
 
 	server := &http.Server{
 		Addr:         fmt.Sprintf("%s:%s", cfg.Server.Host, cfg.Server.Port),
