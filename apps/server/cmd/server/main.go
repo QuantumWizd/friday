@@ -18,6 +18,7 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/api"
 	"github.com/raghulr/voice-research-assistant/internal/codeagent"
 	"github.com/raghulr/voice-research-assistant/internal/config"
+	"github.com/raghulr/voice-research-assistant/internal/evolve"
 	"github.com/raghulr/voice-research-assistant/internal/insights"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
 	ghclient "github.com/raghulr/voice-research-assistant/internal/integrations/github"
@@ -387,6 +388,42 @@ func run() error {
 		daily.Notify = alertWatcher.Notify
 	}
 	knowledgeHandler.RunDaily = daily.Run
+
+	// Self-improvement: log tool performance, reflect weekly, propose rule
+	// changes that only apply once the user approves them.
+	evo := evolve.NewStore(store.Pool())
+	if err := evo.Ensure(ctx); err != nil {
+		log.Warn("evolve tables unavailable", zap.Error(err))
+	}
+	orch.SetEvolution(evo)
+	proposalHandler := api.NewProposalHandler(evo, log)
+	reflector := &evolve.Reflector{Store: evo, Complete: orch.Complete, BaseURL: baseURL, Log: log}
+	if alertWatcher.Enabled() {
+		reflector.Notify = alertWatcher.Notify
+	}
+	proposalHandler.Reflect = reflector.Run
+	if sched := os.Getenv("FRIDAY_REFLECT_CRON"); sched != "off" {
+		if sched == "" {
+			sched = "0 10 * * 0" // Sundays 10:00 IST
+		}
+		ist, err := time.LoadLocation("Asia/Kolkata")
+		if err != nil {
+			ist = time.FixedZone("IST", 5*3600+1800)
+		}
+		rc := cron.New(cron.WithLocation(ist))
+		if _, err := rc.AddFunc(sched, func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			if _, err := reflector.Run(rctx); err != nil {
+				log.Warn("weekly reflection failed", zap.Error(err))
+			}
+		}); err != nil {
+			log.Warn("weekly reflection: bad FRIDAY_REFLECT_CRON", zap.String("value", sched), zap.Error(err))
+		} else {
+			rc.Start()
+			log.Info("weekly self-reflection scheduled", zap.String("cron", sched))
+		}
+	}
 	if sched := os.Getenv("FRIDAY_LEARN_CRON"); sched != "off" {
 		if sched == "" {
 			sched = "0 8 * * *" // every morning, 08:00 IST
@@ -410,7 +447,7 @@ func run() error {
 		}
 	}
 
-	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, store, log)
+	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, proposalHandler, store, log)
 
 	if cfg.Digest.CronSchedule != "" && len(cfg.Digest.Sources) > 0 {
 		c := cron.New()

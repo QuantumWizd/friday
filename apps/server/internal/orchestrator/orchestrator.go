@@ -35,6 +35,7 @@ type Orchestrator struct {
 
 	learner *learning.Learner // optional; set via SetLearner during startup
 	world   WorldTools        // optional; set via SetWorldTools during startup
+	evo     Evolution         // optional; set via SetEvolution during startup
 
 	personaVoice string // set once via SetPersonaVoice during startup, before serving requests
 }
@@ -62,6 +63,17 @@ func (o *Orchestrator) SetPersonaVoice(voice string) {
 // SetLearner enables the learn_topic tool and automatic learning from web
 // lookups. Call once during startup, before serving requests.
 func (o *Orchestrator) SetLearner(l *learning.Learner) { o.learner = l }
+
+// Evolution records tool performance and supplies the behaviour rules the
+// user has approved (see internal/evolve). Only approved rules reach the prompt.
+type Evolution interface {
+	LogToolCall(tool string, ok bool, d time.Duration, question, errMsg string)
+	ApprovedRules(ctx context.Context) []string
+}
+
+// SetEvolution enables tool-call logging and approved prompt rules. Call once
+// during startup, before serving requests.
+func (o *Orchestrator) SetEvolution(e Evolution) { o.evo = e }
 
 // WorldTools are the NASA / World data tools the chat agent can call. Each
 // returns compact plain text (see internal/worldtools).

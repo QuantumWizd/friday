@@ -13,7 +13,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *GoogleHandler, reminderHandler *ReminderHandler, signalingHandler *rtcpkg.SignalingHandler, intHandler *IntegrationHandler, nimHandler *NIMHandler, codeHandler *CodeHandler, stockHandler *StockHandler, worldHandler *WorldHandler, knowledgeHandler *KnowledgeHandler, store *storage.Storage, logger *zap.Logger) *chi.Mux {
+func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *GoogleHandler, reminderHandler *ReminderHandler, signalingHandler *rtcpkg.SignalingHandler, intHandler *IntegrationHandler, nimHandler *NIMHandler, codeHandler *CodeHandler, stockHandler *StockHandler, worldHandler *WorldHandler, knowledgeHandler *KnowledgeHandler, proposalHandler *ProposalHandler, store *storage.Storage, logger *zap.Logger) *chi.Mux {
 	r := chi.NewRouter()
 
 	r.Use(middleware.Recoverer)
@@ -70,6 +70,7 @@ func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *Go
 
 		// What Friday has learned (facts distilled from the web) — browse, dispute, delete, teach.
 		r.Route("/knowledge", knowledgeHandler.Routes)
+		r.Route("/proposals", proposalHandler.Routes)
 
 		// World (REST Countries + OpenWeather + news) and Sky (NASA) pages.
 		r.Route("/world", worldHandler.WorldRoutes)

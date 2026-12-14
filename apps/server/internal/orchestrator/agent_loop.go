@@ -186,6 +186,19 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
 	userMsg.WriteString("Question: ")
 	userMsg.WriteString(question)
 
+	// Rules the user has approved (from weekly self-reflection). Unapproved
+	// proposals never get here.
+	if o.evo != nil {
+		if rules := o.evo.ApprovedRules(ctx); len(rules) > 0 {
+			var b strings.Builder
+			b.WriteString("\n\nLearned rules (approved by the user — follow them, but Rule 1 still wins):\n")
+			for _, r := range rules {
+				b.WriteString("- " + r + "\n")
+			}
+			systemPrompt += b.String()
+		}
+	}
+
 	// ── Conversation history for multi-turn loop ───────────────────────────────
 	messages := []chatMessage{
 		{Role: "system", Content: systemPrompt},
@@ -229,7 +242,17 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
 		}
 
 		// Execute the tool
+		started := time.Now()
 		result, toolErr := o.executeTool(ctx, toolName, toolArgs, question)
+		if o.evo != nil {
+			msg := ""
+			if toolErr != nil {
+				msg = toolErr.Error()
+			} else if strings.HasSuffix(strings.SplitN(result, ":", 2)[0], " failed") {
+				msg = result // world tools report failures as text
+			}
+			go o.evo.LogToolCall(toolName, msg == "", time.Since(started), question, msg)
+		}
 		if toolErr != nil {
 			result = fmt.Sprintf("[tool error: %s]", toolErr.Error())
 		}

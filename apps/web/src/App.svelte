@@ -8,10 +8,11 @@
   import DeveloperPage from './pages/developer/DeveloperPage.svelte';
   import WorldPage from './pages/world/WorldPage.svelte';
   import SkyPage from './pages/sky/SkyPage.svelte';
+  import ProposalsPage from './pages/proposals/ProposalsPage.svelte';
   import { route, pageOf } from './lib/router.svelte';
 
   const page = $derived(pageOf(route.path));
-  const titles = { chat: 'Friday', stocks: 'Stocks · Friday', planner: 'Planner · Friday', developer: 'Developer · Friday', world: 'World · Friday', sky: 'Sky · Friday' };
+  const titles = { chat: 'Friday', stocks: 'Stocks · Friday', planner: 'Planner · Friday', developer: 'Developer · Friday', world: 'World · Friday', sky: 'Sky · Friday', proposals: 'Learning · Friday' };
   $effect(() => { document.title = titles[page]; });
 </script>
 
@@ -28,6 +29,8 @@
       <WorldPage />
     {:else if page === 'sky'}
       <SkyPage />
+    {:else if page === 'proposals'}
+      <ProposalsPage />
     {:else}
       <DeveloperPage />
     {/if}

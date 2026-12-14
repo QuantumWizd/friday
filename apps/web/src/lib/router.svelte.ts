@@ -1,7 +1,7 @@
 // A tiny history-API router. The Go server returns index.html for every page
-// path (/, /voice, /stocks, /planner, /developer, /world, /sky), and this decides what to show.
+// path (/, /voice, /stocks, /planner, /developer, /world, /sky, /proposals), and this decides what to show.
 
-export type Page = 'chat' | 'stocks' | 'planner' | 'developer' | 'world' | 'sky';
+export type Page = 'chat' | 'stocks' | 'planner' | 'developer' | 'world' | 'sky' | 'proposals';
 
 export const route = $state({ path: location.pathname, search: location.search });
 
@@ -11,6 +11,7 @@ export function pageOf(path: string): Page {
   if (path.startsWith('/developer')) return 'developer';
   if (path.startsWith('/world')) return 'world';
   if (path.startsWith('/sky')) return 'sky';
+  if (path.startsWith('/proposals')) return 'proposals';
   return 'chat';
 }
 
