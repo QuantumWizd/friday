@@ -326,14 +326,14 @@ func run() error {
 	}
 	stockHandler := api.NewStockHandler(stockSvc, store, log)
 
-	// Price alerts: watch paper positions and real holdings, push via ntfy.
+	// Price alerts: watch paper positions and real holdings, push via Telegram (ntfy as fallback).
 	alertWatcher := alerts.New(stockSvc, store, ntfyClient, cfg.Stocks.DataDir, log)
 	if alertWatcher.Enabled() {
 		stockSvc.OnPaperExit = alertWatcher.PaperExits
 		stockHandler.TestAlert = alertWatcher.SendTest
 		go alertWatcher.Run(context.Background(), 3*time.Minute)
 	} else {
-		log.Info("alerts: no channel configured — set NTFY_TOPIC")
+		log.Info("alerts: no channel configured — set TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (or NTFY_TOPIC)")
 	}
 	log.Info("stock analyzer ready at /stocks", zap.String("ai_model", cfg.Stocks.GroqModel))
 

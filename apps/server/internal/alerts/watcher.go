@@ -41,6 +41,7 @@ type Levels interface {
 type Watcher struct {
 	svc       *stocks.Service
 	levels    Levels
+	tg        *Telegram
 	push      Pusher
 	baseURL   string
 	statePath string
@@ -59,7 +60,7 @@ func New(svc *stocks.Service, levels Levels, push Pusher, dataDir string, log *z
 			base = "http://localhost:7080"
 		}
 	}
-	w := &Watcher{svc: svc, levels: levels, push: push, baseURL: base,
+	w := &Watcher{svc: svc, levels: levels, tg: NewTelegramFromEnv(), push: push, baseURL: base,
 		statePath: filepath.Join(dataDir, "alerts_state.json"), log: log, fired: map[string]time.Time{}}
 	if b, err := os.ReadFile(w.statePath); err == nil {
 		_ = json.Unmarshal(b, &w.fired)
@@ -67,24 +68,44 @@ func New(svc *stocks.Service, levels Levels, push Pusher, dataDir string, log *z
 	return w
 }
 
-// Enabled: at least one channel can deliver.
-func (w *Watcher) Enabled() bool {
-	return w.push != nil && w.push.IsConfigured()
-}
+func (w *Watcher) ntfyOK() bool { return w.push != nil && w.push.IsConfigured() }
 
-func (w *Watcher) Channels() string { return "ntfy" }
+// Enabled: at least one channel can deliver.
+func (w *Watcher) Enabled() bool { return w.tg.Configured() || w.ntfyOK() }
+
+func (w *Watcher) Channels() string {
+	switch {
+	case w.tg.Configured() && w.ntfyOK():
+		return "telegram+ntfy(fallback)"
+	case w.tg.Configured():
+		return "telegram"
+	default:
+		return "ntfy"
+	}
+}
 
 func (w *Watcher) link(symbol, view string) string {
 	q := url.Values{"symbol": {symbol}, "view": {view}}
 	return w.baseURL + "/stocks?" + q.Encode()
 }
 
-// notify pushes the alert (text plus a link back to Friday) via ntfy.
+// notify sends the alert (text plus a link back to Friday) on Telegram, and
+// falls back to ntfy if Telegram is unset or fails.
 func (w *Watcher) notify(ctx context.Context, title, text, link string) error {
-	if w.push == nil || !w.push.IsConfigured() {
-		return errors.New("no alert channel configured")
+	var tgErr error
+	if w.tg.Configured() {
+		if tgErr = w.tg.Send(ctx, text, link); tgErr == nil {
+			return nil
+		}
+		w.log.Warn("alerts: telegram send failed", zap.Error(tgErr))
 	}
-	return w.push.Notify(ctx, title, text+"\n"+link)
+	if w.ntfyOK() {
+		return w.push.Notify(ctx, title, text+"\n"+link)
+	}
+	if tgErr != nil {
+		return tgErr
+	}
+	return errors.New("no alert channel configured")
 }
 
 // SendTest powers POST /v1/stocks/alerts/test.

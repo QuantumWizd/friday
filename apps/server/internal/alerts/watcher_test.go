@@ -1,6 +1,11 @@
 package alerts
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,5 +51,36 @@ func TestClaimDedupeAndRearm(t *testing.T) {
 	w.rearm("X")
 	if !w.claim("hold|X|target|120.00") {
 		t.Fatal("rearm should allow a new alert")
+	}
+}
+
+func TestTelegramSend(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/botTOKEN/sendMessage" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+	tg := &Telegram{Token: "TOKEN", ChatID: "42", apiBase: srv.URL, http: srv.Client()}
+	if err := tg.Send(context.Background(), "hello", "https://x.app/stocks"); err != nil {
+		t.Fatal(err)
+	}
+	if got["chat_id"] != "42" || got["reply_markup"] == nil {
+		t.Fatalf("payload: %v", got)
+	}
+	// non-https links go in the text instead of a button
+	p := tg.payload("hi", "http://localhost:7080/stocks")
+	if p["reply_markup"] != nil || !strings.Contains(p["text"].(string), "localhost:7080") {
+		t.Fatalf("local link: %v", p)
+	}
+	// HTTP errors surface (so notify can fall back) without leaking the token
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(400); w.Write([]byte(`{"ok":false}`)) }))
+	defer bad.Close()
+	tg.apiBase = bad.URL
+	if err := tg.Send(context.Background(), "x", ""); err == nil || strings.Contains(err.Error(), "TOKEN") {
+		t.Fatalf("want error without token, got %v", err)
 	}
 }
