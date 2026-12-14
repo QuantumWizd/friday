@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/raghulr/voice-research-assistant/internal/agenttools"
 	"net/http"
 	"regexp"
 	"strings"
@@ -60,9 +61,9 @@ type VoiceHandler struct {
 	memory       *memory.Memory
 	persona      *persona.Persona
 	planning     *planning.Manager
-	google       *googletools.Client  // may be nil if not configured
-	reminders    *reminders.Service   // may be nil if not wired
-	intHandler   *IntegrationHandler  // may be nil if integrations not yet wired
+	google       *googletools.Client // may be nil if not configured
+	reminders    *reminders.Service  // may be nil if not wired
+	intHandler   *IntegrationHandler // may be nil if integrations not yet wired
 	logger       *zap.Logger
 
 	mu          sync.Mutex
@@ -186,6 +187,9 @@ func (h *VoiceHandler) Turn(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if h.tryConfirm(w, r, sessionID, transcript) {
+		return
+	}
 	if planning.IsStart(transcript) {
 		h.handlePlanningStart(w, r, sessionID, transcript)
 		return
@@ -255,6 +259,9 @@ func (h *VoiceHandler) textTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if h.tryConfirm(w, r, sessionID, text) {
+		return
+	}
 	if planning.IsStart(text) {
 		h.handlePlanningStart(w, r, sessionID, text)
 		return
@@ -314,7 +321,7 @@ func (h *VoiceHandler) handleQuestionText(w http.ResponseWriter, r *http.Request
 	}
 
 	// ADK+RAG: run the agentic tool-use loop
-	answer, err := h.orchestrator.AgentAnswer(r.Context(), question, history, memEntries)
+	answer, err := h.orchestrator.AgentAnswer(agenttools.WithSession(r.Context(), sessionID.String()), question, history, memEntries)
 	if err != nil {
 		// Respond 200 with a friendly fallback answer instead of an HTTP error —
 		// askText() on the frontend only ever reads current_answer, so an error
@@ -373,6 +380,29 @@ func (h *VoiceHandler) handleQuestionText(w http.ResponseWriter, r *http.Request
 		"all_answers":      responses,
 		"memory_count":     len(memEntries),
 	})
+}
+
+// tryConfirm answers a plain yes/no to an action Friday drafted earlier in this
+// session (send mail, create an event…). Only the user's own message can do
+// this; it never comes from tool or web output.
+func (h *VoiceHandler) tryConfirm(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID, text string) bool {
+	reg := h.orchestrator.Tools()
+	if reg == nil {
+		return false
+	}
+	reply, ok := reg.Confirm(agenttools.WithSession(r.Context(), sessionID.String()), text)
+	if !ok {
+		return false
+	}
+	h.appendRecentTurn(sessionID, text, reply)
+	h.respondJSON(w, http.StatusOK, map[string]interface{}{
+		"action":           "answered",
+		"transcript":       text,
+		"current_provider": "Friday",
+		"current_answer":   reply,
+		"all_providers":    []string{"Friday"},
+	})
+	return true
 }
 
 // handlePersonal answers a personal/identity question from persona.json.
@@ -539,7 +569,7 @@ func (h *VoiceHandler) handleQuestion(w http.ResponseWriter, r *http.Request, se
 	}
 
 	// ADK+RAG: run the agentic tool-use loop
-	answer, err := h.orchestrator.AgentAnswer(r.Context(), question, history, memEntries)
+	answer, err := h.orchestrator.AgentAnswer(agenttools.WithSession(r.Context(), sessionID.String()), question, history, memEntries)
 	if err != nil {
 		// Speak the failure instead of just returning an HTTP error — otherwise
 		// the browser sits in "thinking" with no signal at all, then silently
@@ -654,10 +684,10 @@ func (h *VoiceHandler) handleSelect(w http.ResponseWriter, r *http.Request, sess
 	audio, _ := h.tts.Speak(r.Context(), reply)
 
 	h.respondJSON(w, http.StatusOK, map[string]interface{}{
-		"action":           "selected",
+		"action":            "selected",
 		"selected_provider": provider,
-		"answer":           answer,
-		"audio":            b64(audio),
+		"answer":            answer,
+		"audio":             b64(audio),
 	})
 }
 
@@ -1175,7 +1205,6 @@ func (h *VoiceHandler) recentHistoryText(sessionID uuid.UUID) string {
 	}
 	return strings.TrimSpace(sb.String())
 }
-
 
 // appendRecentTurn stores a completed Q+A pair for this session (capped at 5 turns).
 func (h *VoiceHandler) appendRecentTurn(sessionID uuid.UUID, question, answer string) {

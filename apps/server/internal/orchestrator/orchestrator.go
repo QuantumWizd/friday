@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"github.com/raghulr/voice-research-assistant/internal/agenttools"
 	"strings"
 	"sync"
 	"time"
@@ -33,9 +34,9 @@ type Orchestrator struct {
 	cfg     *config.SecurityConfig
 	logger  *zap.Logger
 
-	learner *learning.Learner // optional; set via SetLearner during startup
-	world   WorldTools        // optional; set via SetWorldTools during startup
-	evo     Evolution         // optional; set via SetEvolution during startup
+	learner *learning.Learner    // optional; set via SetLearner during startup
+	tools   *agenttools.Registry // optional; set via SetTools during startup
+	evo     Evolution            // optional; set via SetEvolution during startup
 
 	personaVoice string // set once via SetPersonaVoice during startup, before serving requests
 }
@@ -75,19 +76,13 @@ type Evolution interface {
 // during startup, before serving requests.
 func (o *Orchestrator) SetEvolution(e Evolution) { o.evo = e }
 
-// WorldTools are the NASA / World data tools the chat agent can call. Each
-// returns compact plain text (see internal/worldtools).
-type WorldTools interface {
-	APOD(ctx context.Context) (string, error)
-	Asteroids(ctx context.Context) (string, error)
-	Country(ctx context.Context, q string) (string, error)
-	Weather(ctx context.Context, q string) (string, error)
-	News(ctx context.Context, q string) (string, error)
-}
+// SetTools gives the agent its tool registry (calendar, mail, stocks, the AI
+// trader, NASA/World…). Call once during startup, before serving requests.
+func (o *Orchestrator) SetTools(r *agenttools.Registry) { o.tools = r }
 
-// SetWorldTools enables the nasa_* and world_* agent tools. Call once during
-// startup, before serving requests.
-func (o *Orchestrator) SetWorldTools(w WorldTools) { o.world = w }
+// Tools returns the registry (nil if none), so front doors such as Telegram
+// can confirm drafted actions.
+func (o *Orchestrator) Tools() *agenttools.Registry { return o.tools }
 
 // Complete runs one system+user completion on the configured LLM.
 func (o *Orchestrator) Complete(ctx context.Context, system, user string) (string, error) {
@@ -216,8 +211,8 @@ func (o *Orchestrator) Research(ctx context.Context, query string, maxSources in
 		Summary:   summary,
 		Citations: citations,
 		DraftNote: &struct {
-			Title   string           `json:"title"`
-			Content string           `json:"content"`
+			Title   string            `json:"title"`
+			Content string            `json:"content"`
 			Sources []models.Citation `json:"sources"`
 		}{
 			Title:   title,

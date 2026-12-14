@@ -16,6 +16,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/events"
 	"github.com/raghulr/voice-research-assistant/internal/stocks"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
 )
@@ -46,6 +47,10 @@ type Watcher struct {
 	baseURL   string
 	statePath string
 	log       *zap.Logger
+
+	// Events, when set, is told about every message sent so it can be
+	// remembered (see internal/events).
+	Events *events.Bus
 
 	mu    sync.Mutex
 	fired map[string]time.Time // alert key -> when sent
@@ -92,6 +97,7 @@ func (w *Watcher) link(symbol, view string) string {
 // notify sends the alert (text plus a link back to Friday) on Telegram, and
 // falls back to ntfy if Telegram is unset or fails.
 func (w *Watcher) notify(ctx context.Context, title, text, link string) error {
+	w.Events.Publish(events.Event{Title: title, Text: text})
 	var tgErr error
 	if w.tg.Configured() {
 		if tgErr = w.tg.Send(ctx, text, link); tgErr == nil {

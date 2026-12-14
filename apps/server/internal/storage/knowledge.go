@@ -62,3 +62,23 @@ func (s *Storage) ensureTrainingTypes(ctx context.Context) error {
 	}
 	return nil
 }
+
+// EnsureEventMemory lets memory_entries hold type 'event' (Friday's own
+// activity log). Idempotent.
+func (s *Storage) EnsureEventMemory(ctx context.Context) error {
+	var def string
+	err := s.pool.QueryRow(ctx, `
+		SELECT pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE conrelid = 'memory_entries'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%conversation%'
+		LIMIT 1`).Scan(&def)
+	if err == nil && strings.Contains(def, "'event'") {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, `
+		ALTER TABLE memory_entries DROP CONSTRAINT IF EXISTS memory_entries_type_check;
+		ALTER TABLE memory_entries ADD CONSTRAINT memory_entries_type_check
+		    CHECK (type IN ('conversation', 'fact', 'preference', 'event'));`); err != nil {
+		return fmt.Errorf("allow event memories: %w", err)
+	}
+	return nil
+}

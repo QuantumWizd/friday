@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,10 +16,12 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/agenttools"
 	"github.com/raghulr/voice-research-assistant/internal/alerts"
 	"github.com/raghulr/voice-research-assistant/internal/api"
 	"github.com/raghulr/voice-research-assistant/internal/codeagent"
 	"github.com/raghulr/voice-research-assistant/internal/config"
+	"github.com/raghulr/voice-research-assistant/internal/events"
 	"github.com/raghulr/voice-research-assistant/internal/evolve"
 	"github.com/raghulr/voice-research-assistant/internal/insights"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/gametracker"
@@ -38,6 +41,7 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/reminders"
 	"github.com/raghulr/voice-research-assistant/internal/stocks"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
+	"github.com/raghulr/voice-research-assistant/internal/telegrambot"
 	"github.com/raghulr/voice-research-assistant/internal/tools"
 	googletools "github.com/raghulr/voice-research-assistant/internal/tools/google"
 	"github.com/raghulr/voice-research-assistant/internal/trader"
@@ -359,7 +363,21 @@ func run() error {
 	stockHandler := api.NewStockHandler(stockSvc, store, log)
 
 	// Price alerts: watch paper positions and real holdings, push via Telegram (ntfy as fallback).
+	bus := events.New()
 	alertWatcher := alerts.New(stockSvc, store, ntfyClient, cfg.Stocks.DataDir, log)
+	alertWatcher.Events = bus
+	if err := store.EnsureEventMemory(ctx); err != nil {
+		log.Warn("event memory unavailable", zap.Error(err))
+	}
+	// Everything Friday tells you (trades, stops, briefs, ideas) is also written
+	// into memory, so it can answer "what happened with…" later.
+	bus.Subscribe(func(e events.Event) {
+		ectx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := mem.Store(ectx, memory.Entry{Type: memory.TypeEvent, Summary: e.Title, Content: e.Title + ": " + e.Text, CreatedAt: e.At}); err != nil {
+			log.Warn("event memory write failed", zap.Error(err))
+		}
+	})
 	if alertWatcher.Enabled() {
 		stockSvc.OnPaperExit = alertWatcher.PaperExits
 		stockHandler.TestAlert = alertWatcher.SendTest
@@ -381,7 +399,6 @@ func run() error {
 
 	// NASA + World as chat-agent tools, and a daily job that learns from them
 	// and sends a brief (Telegram, ntfy fallback).
-	orch.SetWorldTools(&worldtools.Tools{C: worldClient})
 	baseURL := os.Getenv("FRIDAY_PUBLIC_URL")
 	if baseURL == "" {
 		if d := os.Getenv("RAILWAY_PUBLIC_DOMAIN"); d != "" {
@@ -406,6 +423,76 @@ func run() error {
 		aiTrader.Notify = alertWatcher.Notify
 	}
 	stockHandler.Trader = aiTrader
+
+	// One tool registry for the chat agent: calendar, mail, reminders, stocks,
+	// the AI trader and NASA/World. Anything that changes something is drafted
+	// and only runs after the user's own "yes".
+	toolReg := agenttools.NewRegistry()
+	agenttools.RegisterAll(toolReg, agenttools.Deps{
+		Google: googleClient, Reminders: reminderSvc, Stocks: stockSvc,
+		Trader: aiTrader, Journal: store, World: &worldtools.Tools{C: worldClient},
+	})
+	orch.SetTools(toolReg)
+	log.Info("agent tools ready", zap.Strings("tools", toolReg.Names()))
+
+	// Your own day at the top of the morning brief: calendar, mail, reminders, money.
+	daily.Personal = func(pctx context.Context) string {
+		var parts []string
+		add := func(title, tool string, args map[string]any) {
+			out, err := toolReg.Run(pctx, tool, args)
+			out = strings.TrimSpace(out)
+			if err != nil || out == "" || strings.HasPrefix(out, "Google isn't connected") {
+				return
+			}
+			if lines := strings.SplitN(out, "\n", 2); strings.HasPrefix(lines[0], "[") && strings.Contains(lines[0], "untrusted") && len(lines) == 2 {
+				out = strings.TrimSpace(lines[1]) // the model-facing warning isn't for the brief
+			}
+			parts = append(parts, title+"\n"+out)
+		}
+		add("📅 Today", "calendar_today", nil)
+		add("✉️ Unread mail", "email_unread", map[string]any{"limit": float64(3)})
+		add("⏰ Reminders", "reminders_list", nil)
+		add("💹 Paper account", "paper_portfolio", nil)
+		return strings.Join(parts, "\n\n")
+	}
+
+	// Two-way Telegram: chat with Friday (same agent, tools and confirmations as
+	// the web). Off unless FRIDAY_TELEGRAM_INBOUND=on, because only one process
+	// may poll a bot at a time (local and Railway share a token).
+	if strings.EqualFold(os.Getenv("FRIDAY_TELEGRAM_INBOUND"), "on") {
+		tgToken, tgOwner := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")), strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
+		if tgToken == "" || tgOwner == "" {
+			log.Warn("telegram inbound: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required")
+		} else {
+			var hMu sync.Mutex
+			var hist []string
+			bot := telegrambot.New(tgToken, tgOwner, func(tctx context.Context, text string) (string, error) {
+				tctx = agenttools.WithSession(tctx, "telegram")
+				if reply, ok := toolReg.Confirm(tctx, text); ok {
+					return reply, nil
+				}
+				hMu.Lock()
+				history := strings.Join(hist, "\n")
+				hMu.Unlock()
+				var mems []memory.Entry
+				if es, err := mem.Search(tctx, text, 4); err == nil {
+					mems = es
+				}
+				ans, err := orch.AgentAnswer(tctx, text, history, mems)
+				if err != nil {
+					return "", err
+				}
+				hMu.Lock()
+				hist = append(hist, "User: "+text, "Friday: "+ans)
+				if len(hist) > 8 {
+					hist = hist[len(hist)-8:]
+				}
+				hMu.Unlock()
+				return ans, nil
+			}, log)
+			go bot.Run(context.Background())
+		}
+	}
 	go aiTrader.Run(context.Background())
 
 	// Self-improvement: log tool performance, reflect weekly, propose rule

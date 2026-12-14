@@ -29,6 +29,9 @@ const (
 	TypeConversation EntryType = "conversation"
 	TypeFact         EntryType = "fact"
 	TypePreference   EntryType = "preference"
+	// TypeEvent is something Friday itself did or noticed (a trade, a stop hit,
+	// the morning brief): its own activity log, searchable like any memory.
+	TypeEvent EntryType = "event"
 )
 
 // Entry is one memory record.

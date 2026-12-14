@@ -31,9 +31,12 @@ type Daily struct {
 	World   WorldSource
 	Learner *Learner
 	Notify  Notifier // nil = learn only, don't message
-	BaseURL string   // Friday's public URL, for the brief's link
-	Log     *zap.Logger
-	Now     func() time.Time
+	// Personal, when set, adds the user's own day (calendar, mail, reminders,
+	// money) at the top of the brief. Empty text means nothing to add.
+	Personal func(ctx context.Context) string
+	BaseURL  string // Friday's public URL, for the brief's link
+	Log      *zap.Logger
+	Now      func() time.Time
 }
 
 // Brief is what one run learned and sent.
@@ -130,6 +133,11 @@ func (d *Daily) Run(ctx context.Context, send bool) (*Brief, error) {
 		lines = append(lines, fmt.Sprintf("🌍 Country of the day: %s %s — %s", c.Name, c.FlagEmoji, worldtools.CountryText(c)))
 	}
 
+	if d.Personal != nil {
+		if p := strings.TrimSpace(d.Personal(ctx)); p != "" {
+			lines = append([]string{p}, lines...)
+		}
+	}
 	if len(lines) == 0 {
 		return br, fmt.Errorf("nothing could be learned today (%s)", strings.Join(br.Errors, "; "))
 	}
