@@ -326,14 +326,14 @@ func run() error {
 	}
 	stockHandler := api.NewStockHandler(stockSvc, store, log)
 
-	// Price alerts: WhatsApp (Meta Cloud API) with ntfy as fallback.
+	// Price alerts: watch paper positions and real holdings, push via ntfy.
 	alertWatcher := alerts.New(stockSvc, store, ntfyClient, cfg.Stocks.DataDir, log)
 	if alertWatcher.Enabled() {
 		stockSvc.OnPaperExit = alertWatcher.PaperExits
 		stockHandler.TestAlert = alertWatcher.SendTest
 		go alertWatcher.Run(context.Background(), 3*time.Minute)
 	} else {
-		log.Info("alerts: no channel configured — set WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TO (or NTFY_TOPIC)")
+		log.Info("alerts: no channel configured — set NTFY_TOPIC")
 	}
 	log.Info("stock analyzer ready at /stocks", zap.String("ai_model", cfg.Stocks.GroqModel))
 

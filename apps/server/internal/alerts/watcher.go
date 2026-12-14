@@ -1,3 +1,6 @@
+// Package alerts watches paper positions and real holdings against their
+// AI-suggested stop-loss / target and pushes a notification (with a link back
+// to Friday) when a level is hit.
 package alerts
 
 import (
@@ -38,7 +41,6 @@ type Levels interface {
 type Watcher struct {
 	svc       *stocks.Service
 	levels    Levels
-	wa        *WhatsApp
 	push      Pusher
 	baseURL   string
 	statePath string
@@ -57,7 +59,7 @@ func New(svc *stocks.Service, levels Levels, push Pusher, dataDir string, log *z
 			base = "http://localhost:7080"
 		}
 	}
-	w := &Watcher{svc: svc, levels: levels, wa: NewWhatsAppFromEnv(), push: push, baseURL: base,
+	w := &Watcher{svc: svc, levels: levels, push: push, baseURL: base,
 		statePath: filepath.Join(dataDir, "alerts_state.json"), log: log, fired: map[string]time.Time{}}
 	if b, err := os.ReadFile(w.statePath); err == nil {
 		_ = json.Unmarshal(b, &w.fired)
@@ -67,41 +69,22 @@ func New(svc *stocks.Service, levels Levels, push Pusher, dataDir string, log *z
 
 // Enabled: at least one channel can deliver.
 func (w *Watcher) Enabled() bool {
-	return w.wa.Configured() || (w.push != nil && w.push.IsConfigured())
+	return w.push != nil && w.push.IsConfigured()
 }
 
-func (w *Watcher) Channels() string {
-	switch {
-	case w.wa.Configured() && w.push != nil && w.push.IsConfigured():
-		return "whatsapp+ntfy"
-	case w.wa.Configured():
-		return "whatsapp"
-	default:
-		return "ntfy"
-	}
-}
+func (w *Watcher) Channels() string { return "ntfy" }
 
 func (w *Watcher) link(symbol, view string) string {
 	q := url.Values{"symbol": {symbol}, "view": {view}}
 	return w.baseURL + "/stocks?" + q.Encode()
 }
 
-// notify sends on WhatsApp, falling back to ntfy if that fails or isn't set up.
+// notify pushes the alert (text plus a link back to Friday) via ntfy.
 func (w *Watcher) notify(ctx context.Context, title, text, link string) error {
-	var waErr error
-	if w.wa.Configured() {
-		if waErr = w.wa.Send(ctx, text, link); waErr == nil {
-			return nil
-		}
-		w.log.Warn("alerts: whatsapp send failed", zap.Error(waErr))
+	if w.push == nil || !w.push.IsConfigured() {
+		return errors.New("no alert channel configured")
 	}
-	if w.push != nil && w.push.IsConfigured() {
-		return w.push.Notify(ctx, title, text+"\n"+link)
-	}
-	if waErr != nil {
-		return waErr
-	}
-	return errors.New("no alert channel configured")
+	return w.push.Notify(ctx, title, text+"\n"+link)
 }
 
 // SendTest powers POST /v1/stocks/alerts/test.

@@ -94,7 +94,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/login", "/logout", "/health", "/webhooks/whatsapp":
+		case "/login", "/logout", "/health":
 			next.ServeHTTP(w, r)
 			return
 		}

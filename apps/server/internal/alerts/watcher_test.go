@@ -1,7 +1,6 @@
 package alerts
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -47,15 +46,5 @@ func TestClaimDedupeAndRearm(t *testing.T) {
 	w.rearm("X")
 	if !w.claim("hold|X|target|120.00") {
 		t.Fatal("rearm should allow a new alert")
-	}
-}
-
-func TestTemplatePayloadSanitised(t *testing.T) {
-	w := &WhatsApp{To: "919999999999", Template: "friday_price_alert", Lang: "en"}
-	p := w.payload("line one\nline two    spaced", "https://x/y")
-	params := p["template"].(map[string]any)["components"].([]any)[0].(map[string]any)["parameters"].([]any)
-	got := params[0].(map[string]string)["text"]
-	if strings.ContainsAny(got, "\n\t") || strings.Contains(got, "  ") {
-		t.Fatalf("param not sanitised: %q", got)
 	}
 }
