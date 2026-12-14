@@ -24,6 +24,9 @@ type KnowledgeHandler struct {
 	mem     *memory.Memory
 	learner *learning.Learner
 	log     *zap.Logger
+
+	// RunDaily runs the NASA/World learning job now (set from main).
+	RunDaily func(ctx context.Context, send bool) (*learning.Brief, error)
 }
 
 func NewKnowledgeHandler(mem *memory.Memory, learner *learning.Learner, log *zap.Logger) *KnowledgeHandler {
@@ -36,6 +39,7 @@ func (h *KnowledgeHandler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(customMiddleware.LocalOrAuth)
 		r.Post("/learn", h.Learn)
+		r.Post("/daily", h.Daily)
 		r.Post("/{id}/dispute", h.setStatus("disputed"))
 		r.Post("/{id}/restore", h.setStatus("active"))
 		r.Delete("/{id}", h.Delete)
@@ -90,6 +94,24 @@ func (h *KnowledgeHandler) Learn(w http.ResponseWriter, r *http.Request) {
 		h.log.Warn("knowledge: learn", zap.String("topic", body.Topic), zap.Error(err))
 		h.json(w, 502, map[string]string{"error": err.Error()})
 	}
+}
+
+// Daily runs the NASA/World learning job on demand. ?send=0 learns without
+// messaging the brief.
+func (h *KnowledgeHandler) Daily(w http.ResponseWriter, r *http.Request) {
+	if h.RunDaily == nil {
+		h.json(w, 503, map[string]string{"error": "daily learning is not set up"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	defer cancel()
+	br, err := h.RunDaily(ctx, r.URL.Query().Get("send") != "0")
+	if err != nil {
+		h.log.Warn("knowledge: daily run", zap.Error(err))
+		h.json(w, 502, map[string]any{"error": err.Error(), "brief": br})
+		return
+	}
+	h.json(w, 200, br)
 }
 
 func (h *KnowledgeHandler) setStatus(status string) http.HandlerFunc {

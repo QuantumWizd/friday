@@ -154,6 +154,69 @@ func (l *Learner) Learn(ctx context.Context, topic string, force bool) (*Result,
 		return nil, fmt.Errorf("no readable sources found for %q", topic)
 	}
 
+	return l.distill(ctx, topic, "web", pages, existing)
+}
+
+// Page is a source text handed to the learner directly (e.g. a NASA
+// explanation) instead of being searched for and fetched.
+type Page struct{ URL, Title, Text string }
+
+// LearnFromPages distils facts from pages the caller already has and saves
+// them with the given origin ("nasa", "world", …). It is used by the daily
+// learning job: it respects the per-topic cooldown but not the web-research
+// daily budget.
+func (l *Learner) LearnFromPages(ctx context.Context, topic, origin string, pages []Page) (*Result, error) {
+	l.defaults()
+	if at, ok, err := l.Ledger.LastLearned(ctx, topic); err == nil && ok && time.Since(at) < l.Cooldown {
+		return nil, ErrCooldown
+	}
+	ps := make([]page, 0, len(pages))
+	for _, p := range pages {
+		ps = append(ps, page(p))
+	}
+	existing, _ := l.Facts.SearchFacts(ctx, topic, 25)
+	return l.distill(ctx, topic, origin, ps, existing)
+}
+
+// StoreDirect saves ready-made facts (no LLM involved) for structured data
+// such as country profiles or asteroid approaches. Facts that duplicate saved
+// ones are skipped.
+func (l *Learner) StoreDirect(ctx context.Context, topic, origin string, facts []memory.Fact) (*Result, error) {
+	l.defaults()
+	existing, _ := l.Facts.SearchFacts(ctx, topic, 50)
+	res := &Result{Topic: topic}
+	have := map[string]bool{}
+	for _, e := range existing {
+		have[normText(e.Text)] = true
+	}
+	for _, f := range facts {
+		// Templated facts ("Asteroid X passes Earth on …") look alike, so the
+		// fuzzy duplicate check used for web text would wrongly merge them —
+		// only skip exact repeats here.
+		if have[normText(f.Text)] {
+			res.Skipped++
+			continue
+		}
+		have[normText(f.Text)] = true
+		f.ID = uuid.New()
+		f.Topic = strings.ToLower(topic)
+		f.Origin = origin
+		if f.Confidence == 0 {
+			f.Confidence = 1
+		}
+		if err := l.Facts.StoreFact(ctx, f); err != nil {
+			return res, fmt.Errorf("save fact: %w", err)
+		}
+		res.Added = append(res.Added, f)
+	}
+	if err := l.Ledger.RecordLearned(ctx, topic, origin, len(res.Added)); err != nil {
+		l.Log.Warn("learning: could not record topic", zap.Error(err))
+	}
+	return res, nil
+}
+
+// distill asks the LLM for facts from pages and saves the grounded, new ones.
+func (l *Learner) distill(ctx context.Context, topic, origin string, pages []page, existing []memory.Fact) (*Result, error) {
 	raw, err := l.Chat(ctx, distillSystem, distillUser(topic, pages, l.PageChars))
 	if err != nil {
 		return nil, fmt.Errorf("distil: %w", err)
@@ -185,13 +248,13 @@ func (l *Learner) Learn(ctx context.Context, topic string, force bool) (*Result,
 		kept = append(kept, d)
 	}
 	for _, d := range kept {
-		f := memory.Fact{ID: uuid.New(), Topic: strings.ToLower(topic), Text: d.Fact, Sources: []string{d.Source}, Origin: "web", Confidence: d.Confidence}
+		f := memory.Fact{ID: uuid.New(), Topic: strings.ToLower(topic), Text: d.Fact, Sources: []string{d.Source}, Origin: origin, Confidence: d.Confidence}
 		if err := l.Facts.StoreFact(ctx, f); err != nil {
 			return res, fmt.Errorf("save fact: %w", err)
 		}
 		res.Added = append(res.Added, f)
 	}
-	if err := l.Ledger.RecordLearned(ctx, topic, "web", len(res.Added)); err != nil {
+	if err := l.Ledger.RecordLearned(ctx, topic, origin, len(res.Added)); err != nil {
 		l.Log.Warn("learning: could not record topic", zap.Error(err))
 	}
 	if l.Sink != nil && len(res.Added) > 0 {
@@ -200,7 +263,7 @@ func (l *Learner) Learn(ctx context.Context, topic string, force bool) (*Result,
 			l.Log.Warn("learning: could not save training example", zap.Error(err))
 		}
 	}
-	l.Log.Info("learning: topic learned", zap.String("topic", topic), zap.Int("added", len(res.Added)), zap.Int("skipped", res.Skipped))
+	l.Log.Info("learning: topic learned", zap.String("topic", topic), zap.String("origin", origin), zap.Int("added", len(res.Added)), zap.Int("skipped", res.Skipped))
 	return res, nil
 }
 
@@ -320,6 +383,8 @@ func usable(d draft, known map[string]bool) bool {
 	}
 	return d.Confidence >= 0.5
 }
+
+func normText(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
 
 var nonWord = regexp.MustCompile(`[^a-z0-9 ]+`)
 

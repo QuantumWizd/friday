@@ -108,6 +108,12 @@ func (w *Watcher) notify(ctx context.Context, title, text, link string) error {
 	return errors.New("no alert channel configured")
 }
 
+// Notify sends a message on the alert channels (Telegram, ntfy fallback);
+// other features (the daily brief) reuse it.
+func (w *Watcher) Notify(ctx context.Context, title, text, link string) error {
+	return w.notify(ctx, title, text, link)
+}
+
 // SendTest powers POST /v1/stocks/alerts/test.
 func (w *Watcher) SendTest(ctx context.Context) error {
 	return w.notify(ctx, "Friday test", "Test alert — Friday can reach you here.", w.baseURL+"/stocks")

@@ -41,6 +41,7 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/voice"
 	rtcpkg "github.com/raghulr/voice-research-assistant/internal/webrtc"
 	"github.com/raghulr/voice-research-assistant/internal/world"
+	"github.com/raghulr/voice-research-assistant/internal/worldtools"
 	"github.com/raghulr/voice-research-assistant/pkg/logger"
 )
 
@@ -369,6 +370,45 @@ func run() error {
 	})
 	log.Info("world + sky pages ready", zap.Any("keys", worldClient.Status()))
 	worldHandler := api.NewWorldHandler(worldClient)
+
+	// NASA + World as chat-agent tools, and a daily job that learns from them
+	// and sends a brief (Telegram, ntfy fallback).
+	orch.SetWorldTools(&worldtools.Tools{C: worldClient})
+	baseURL := os.Getenv("FRIDAY_PUBLIC_URL")
+	if baseURL == "" {
+		if d := os.Getenv("RAILWAY_PUBLIC_DOMAIN"); d != "" {
+			baseURL = "https://" + d
+		} else {
+			baseURL = "http://localhost:7080"
+		}
+	}
+	daily := &learning.Daily{World: worldClient, Learner: learner, BaseURL: baseURL, Log: log}
+	if alertWatcher.Enabled() {
+		daily.Notify = alertWatcher.Notify
+	}
+	knowledgeHandler.RunDaily = daily.Run
+	if sched := os.Getenv("FRIDAY_LEARN_CRON"); sched != "off" {
+		if sched == "" {
+			sched = "0 8 * * *" // every morning, 08:00 IST
+		}
+		ist, err := time.LoadLocation("Asia/Kolkata")
+		if err != nil {
+			ist = time.FixedZone("IST", 5*3600+1800)
+		}
+		lc := cron.New(cron.WithLocation(ist))
+		if _, err := lc.AddFunc(sched, func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			if _, err := daily.Run(rctx, true); err != nil {
+				log.Warn("daily learning failed", zap.Error(err))
+			}
+		}); err != nil {
+			log.Warn("daily learning: bad FRIDAY_LEARN_CRON", zap.String("value", sched), zap.Error(err))
+		} else {
+			lc.Start()
+			log.Info("daily NASA/World learning scheduled", zap.String("cron", sched), zap.Bool("brief_channel", daily.Notify != nil))
+		}
+	}
 
 	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, store, log)
 

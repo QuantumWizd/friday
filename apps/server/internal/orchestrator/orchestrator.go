@@ -34,6 +34,7 @@ type Orchestrator struct {
 	logger  *zap.Logger
 
 	learner *learning.Learner // optional; set via SetLearner during startup
+	world   WorldTools        // optional; set via SetWorldTools during startup
 
 	personaVoice string // set once via SetPersonaVoice during startup, before serving requests
 }
@@ -61,6 +62,20 @@ func (o *Orchestrator) SetPersonaVoice(voice string) {
 // SetLearner enables the learn_topic tool and automatic learning from web
 // lookups. Call once during startup, before serving requests.
 func (o *Orchestrator) SetLearner(l *learning.Learner) { o.learner = l }
+
+// WorldTools are the NASA / World data tools the chat agent can call. Each
+// returns compact plain text (see internal/worldtools).
+type WorldTools interface {
+	APOD(ctx context.Context) (string, error)
+	Asteroids(ctx context.Context) (string, error)
+	Country(ctx context.Context, q string) (string, error)
+	Weather(ctx context.Context, q string) (string, error)
+	News(ctx context.Context, q string) (string, error)
+}
+
+// SetWorldTools enables the nasa_* and world_* agent tools. Call once during
+// startup, before serving requests.
+func (o *Orchestrator) SetWorldTools(w WorldTools) { o.world = w }
 
 // Complete runs one system+user completion on the configured LLM.
 func (o *Orchestrator) Complete(ctx context.Context, system, user string) (string, error) {

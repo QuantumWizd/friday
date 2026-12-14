@@ -113,6 +113,11 @@ Available tools:
 - learn_topic   : {"topic": "..."} — research a topic on the web, learn it, and save
   the facts to your memory (use it for factual or educational questions you have no
   saved knowledge about)
+- nasa_apod     : {} — today's NASA Astronomy Picture of the Day
+- nasa_asteroids: {} — near-Earth asteroids passing Earth in the next 7 days
+- world_country : {"country": "India"} — facts about a country (capital, population, languages, currency…)
+- world_weather : {"country": "India"} — current weather and 3-day outlook at a country's capital
+- world_news    : {"country": "India"} — latest headlines for a country
 - done          : {"answer": "..."} — your final answer. The "answer" string
   itself MUST start with a one-line sarcastic tease or joke about the question,
   THEN the real answer — see Rule 1, this is not optional.
@@ -134,7 +139,9 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
    or a factual topic you may have learned before. If a factual or educational question
    (science, history, how things work) has no useful memory, call learn_topic with a short
    topic, then answer from the facts it returns.
-4. Use search_web only for current events or specific data. Never search the web for a topic
+4. For NASA's picture of the day, asteroids, a country's facts, its weather or its news, use
+   the nasa_* / world_* tools instead of searching the web.
+   Use search_web only for other current events or specific data. Never search the web for a topic
    you already have saved facts about — answer from those facts.
 5. Call done as soon as you can answer confidently.
 6. Keep the final answer under 4 sentences total — tease plus real answer combined.`
@@ -290,6 +297,9 @@ func (o *Orchestrator) executeTool(
 
 	case "learn_topic":
 		return o.learnTopicTool(ctx, args, originalQuestion)
+
+	case "nasa_apod", "nasa_asteroids", "world_country", "world_weather", "world_news":
+		return o.worldTool(ctx, name, args, originalQuestion)
 
 	case "search_memory":
 		query, _ := args["query"].(string)
@@ -503,4 +513,37 @@ func (o *Orchestrator) learnInBackground(question string) {
 		!errors.Is(err, learning.ErrCooldown) && !errors.Is(err, learning.ErrKnown) && !errors.Is(err, learning.ErrBudget) && !errors.Is(err, learning.ErrNotFactual) {
 		o.logger.Warn("auto-learn failed", zap.String("topic", question), zap.Error(err))
 	}
+}
+
+// worldTool runs one of the nasa_* / world_* tools.
+func (o *Orchestrator) worldTool(ctx context.Context, name string, args map[string]any, question string) (string, error) {
+	if o.world == nil {
+		return "World and NASA data are not available right now — use search_web instead.", nil
+	}
+	country, _ := args["country"].(string)
+	if strings.TrimSpace(country) == "" {
+		country, _ = args["name"].(string)
+	}
+	var out string
+	var err error
+	switch name {
+	case "nasa_apod":
+		out, err = o.world.APOD(ctx)
+	case "nasa_asteroids":
+		out, err = o.world.Asteroids(ctx)
+	case "world_country":
+		out, err = o.world.Country(ctx, country)
+	case "world_weather":
+		out, err = o.world.Weather(ctx, country)
+	case "world_news":
+		out, err = o.world.News(ctx, country)
+	}
+	if err != nil {
+		// A readable message lets the model recover (e.g. fix the country name or fall back to search).
+		return "", fmt.Errorf("%s failed: %v", name, err)
+	}
+	if len(out) > 2500 {
+		out = out[:2500] + "…"
+	}
+	return out, nil
 }
