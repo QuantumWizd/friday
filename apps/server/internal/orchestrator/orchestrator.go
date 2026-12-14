@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/raghulr/voice-research-assistant/internal/config"
+	"github.com/raghulr/voice-research-assistant/internal/learning"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/models"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
@@ -32,6 +33,8 @@ type Orchestrator struct {
 	cfg     *config.SecurityConfig
 	logger  *zap.Logger
 
+	learner *learning.Learner // optional; set via SetLearner during startup
+
 	personaVoice string // set once via SetPersonaVoice during startup, before serving requests
 }
 
@@ -53,6 +56,18 @@ func New(search tools.SearchTool, fetch tools.FetchTool, llm tools.LLMTool, mem 
 // to be, and everything else gets a flat, generic system prompt.
 func (o *Orchestrator) SetPersonaVoice(voice string) {
 	o.personaVoice = voice
+}
+
+// SetLearner enables the learn_topic tool and automatic learning from web
+// lookups. Call once during startup, before serving requests.
+func (o *Orchestrator) SetLearner(l *learning.Learner) { o.learner = l }
+
+// Complete runs one system+user completion on the configured LLM.
+func (o *Orchestrator) Complete(ctx context.Context, system, user string) (string, error) {
+	return o.chatComplete(ctx, []chatMessage{
+		{Role: "system", Content: system},
+		{Role: "user", Content: user},
+	})
 }
 
 func (o *Orchestrator) Research(ctx context.Context, query string, maxSources int) (*models.ResearchResponse, error) {

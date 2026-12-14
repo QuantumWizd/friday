@@ -3,11 +3,14 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 
+	"github.com/raghulr/voice-research-assistant/internal/learning"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/tools"
 )
@@ -80,8 +83,17 @@ func (o *Orchestrator) AgentAnswer(
 	question string,
 	recentHistory string,
 	memEntries []memory.Entry,
-) (string, error) {
+) (answer string, retErr error) {
 	const maxIter = 6
+
+	// Teach itself from web lookups: if this turn went to the web but never
+	// used learn_topic, learn the topic in the background afterwards.
+	var usedWeb, usedLearn bool
+	defer func() {
+		if retErr == nil && usedWeb && !usedLearn && o.learner != nil {
+			go o.learnInBackground(question)
+		}
+	}()
 
 	// ── Build system prompt ────────────────────────────────────────────────────
 	identity := o.personaVoice
@@ -98,6 +110,9 @@ Available tools:
 - search_web    : {"query": "..."} — search the web for recent or factual info
 - fetch_page    : {"url": "https://..."} — read the full content of a webpage
 - search_memory : {"query": "..."} — search your memory of past conversations
+- learn_topic   : {"topic": "..."} — research a topic on the web, learn it, and save
+  the facts to your memory (use it for factual or educational questions you have no
+  saved knowledge about)
 - done          : {"answer": "..."} — your final answer. The "answer" string
   itself MUST start with a one-line sarcastic tease or joke about the question,
   THEN the real answer — see Rule 1, this is not optional.
@@ -115,8 +130,12 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
    Skip the tease ONLY for genuinely serious/sensitive topics (health scares,
    something upsetting) — then be direct with no joke at all.
 2. For casual chat (greetings, simple questions), call done immediately — no tools needed.
-3. Use search_memory only if the user is asking about something personal or past conversations.
-4. Use search_web only for current events, facts you're unsure about, or specific data.
+3. Use search_memory if the user is asking about something personal, past conversations,
+   or a factual topic you may have learned before. If a factual or educational question
+   (science, history, how things work) has no useful memory, call learn_topic with a short
+   topic, then answer from the facts it returns.
+4. Use search_web only for current events or specific data. Never search the web for a topic
+   you already have saved facts about — answer from those facts.
 5. Call done as soon as you can answer confidently.
 6. Keep the final answer under 4 sentences total — tease plus real answer combined.`
 
@@ -127,9 +146,26 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
 	// actually being continued (e.g. a vague "explain more" getting answered from
 	// a stale, semantically-similar-sounding memory instead of the last turn).
 	var userMsg strings.Builder
-	if len(memEntries) > 0 {
+	var pastTurns, learned []memory.Entry
+	for _, e := range memEntries {
+		if e.Type == memory.TypeFact {
+			learned = append(learned, e)
+		} else {
+			pastTurns = append(pastTurns, e)
+		}
+	}
+	if len(learned) > 0 {
+		userMsg.WriteString("Facts you have learned and saved earlier (with sources; use them when relevant, they are knowledge, not conversation):\n")
+		for _, e := range learned {
+			userMsg.WriteString("- ")
+			userMsg.WriteString(e.Summary)
+			userMsg.WriteString("\n")
+		}
+		userMsg.WriteString("\n")
+	}
+	if len(pastTurns) > 0 {
 		userMsg.WriteString("Possibly related past conversations (background only — prefer the immediate conversation below if there's any conflict):\n")
-		for _, e := range memEntries {
+		for _, e := range pastTurns {
 			userMsg.WriteString("- ")
 			userMsg.WriteString(e.Summary)
 			userMsg.WriteString("\n")
@@ -171,11 +207,18 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
 		messages = append(messages, chatMessage{Role: "assistant", Content: raw})
 
 		if toolName == "done" {
-			answer, _ := toolArgs["answer"].(string)
-			if answer == "" {
-				answer = raw
+			final, _ := toolArgs["answer"].(string)
+			if final == "" {
+				final = raw
 			}
-			return cleanAnswer(answer), nil
+			return cleanAnswer(final), nil
+		}
+
+		switch toolName {
+		case "search_web", "fetch_page":
+			usedWeb = true
+		case "learn_topic":
+			usedLearn = true
 		}
 
 		// Execute the tool
@@ -202,8 +245,8 @@ Rules (in priority order — Rule 1 overrides everything else about tone):
 	}
 	_, toolArgs, parsed := parseToolCall(raw)
 	if parsed {
-		if answer, ok := toolArgs["answer"].(string); ok && answer != "" {
-			return cleanAnswer(answer), nil
+		if final, ok := toolArgs["answer"].(string); ok && final != "" {
+			return cleanAnswer(final), nil
 		}
 	}
 	return cleanAnswer(raw), nil
@@ -244,6 +287,9 @@ func (o *Orchestrator) executeTool(
 			content = content[:4000] + "..."
 		}
 		return fmt.Sprintf("Title: %s\nURL: %s\n\n%s", fr.Title, fr.URL, content), nil
+
+	case "learn_topic":
+		return o.learnTopicTool(ctx, args, originalQuestion)
 
 	case "search_memory":
 		query, _ := args["query"].(string)
@@ -403,4 +449,58 @@ func cleanAnswer(s string) string {
 		s = strings.TrimSpace(s[:idx])
 	}
 	return s
+}
+
+// learnTopicTool researches a topic, saves the facts, and returns what Friday
+// now knows about it so the agent can answer from it.
+func (o *Orchestrator) learnTopicTool(ctx context.Context, args map[string]any, question string) (string, error) {
+	if o.learner == nil || o.mem == nil {
+		return "Learning is not available right now — use search_web instead.", nil
+	}
+	topic, _ := args["topic"].(string)
+	if strings.TrimSpace(topic) == "" {
+		topic = question
+	}
+	res, err := o.learner.Learn(ctx, topic, false)
+	switch {
+	case err == nil:
+	case errors.Is(err, learning.ErrCooldown), errors.Is(err, learning.ErrKnown):
+		// already learned — fall through and report what is known
+	case errors.Is(err, learning.ErrBudget):
+		return "The daily learning budget is used up — use search_web for this question.", nil
+	case errors.Is(err, learning.ErrNotFactual):
+		return "That is not something to learn — just answer directly.", nil
+	default:
+		return "", err
+	}
+	facts, _ := o.mem.SearchFacts(ctx, topic, 8)
+	if len(facts) == 0 {
+		return "Nothing reliable could be learned about this — use search_web.", nil
+	}
+	var sb strings.Builder
+	if res != nil {
+		fmt.Fprintf(&sb, "Learned %d new facts about %q. What you know:\n", len(res.Added), topic)
+	} else {
+		fmt.Fprintf(&sb, "Saved facts about %q:\n", topic)
+	}
+	for _, f := range facts {
+		src := ""
+		if len(f.Sources) > 0 {
+			src = " (source: " + f.Sources[0] + ")"
+		}
+		fmt.Fprintf(&sb, "- %s%s\n", f.Text, src)
+	}
+	sb.WriteString("You now know enough — give your final answer with done, using these facts. Do not search the web again for this.\n")
+	return sb.String(), nil
+}
+
+// learnInBackground teaches Friday the topic of a question it just had to
+// look up on the web. Failures (cooldown, budget, not factual) are normal.
+func (o *Orchestrator) learnInBackground(question string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if _, err := o.learner.Learn(ctx, question, false); err != nil &&
+		!errors.Is(err, learning.ErrCooldown) && !errors.Is(err, learning.ErrKnown) && !errors.Is(err, learning.ErrBudget) && !errors.Is(err, learning.ErrNotFactual) {
+		o.logger.Warn("auto-learn failed", zap.String("topic", question), zap.Error(err))
+	}
 }

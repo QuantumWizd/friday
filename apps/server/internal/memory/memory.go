@@ -90,22 +90,39 @@ func (m *Memory) Store(ctx context.Context, e Entry) error {
 	if err != nil {
 		return fmt.Errorf("memory store: %w", err)
 	}
-	if m.embed != nil {
-		// Embed in the background so saving a turn never waits on the API.
-		go func(id uuid.UUID, text string) {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			if err := m.embedAndSave(ctx, []uuid.UUID{id}, []string{text}); err != nil {
-				m.log("memory: embedding new entry failed (backfill will retry): %v", err)
-			}
-		}(e.ID, e.Content)
-	}
+	m.embedInBackground(e.ID, e.Content)
 	return nil
+}
+
+// embedInBackground embeds a new entry without making the caller wait.
+func (m *Memory) embedInBackground(id uuid.UUID, text string) {
+	if m.embed == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := m.embedAndSave(ctx, []uuid.UUID{id}, []string{text}); err != nil {
+			m.log("memory: embedding new entry failed (backfill will retry): %v", err)
+		}
+	}()
 }
 
 // Search returns up to limit entries relevant to query: semantic (vector)
 // matches first, topped up with keyword matches.
 func (m *Memory) Search(ctx context.Context, query string, limit int) ([]Entry, error) {
+	out, err := m.search(ctx, query, limit)
+	var ids []uuid.UUID
+	for _, e := range out {
+		if e.Type == TypeFact {
+			ids = append(ids, e.ID)
+		}
+	}
+	m.touch(ids)
+	return out, err
+}
+
+func (m *Memory) search(ctx context.Context, query string, limit int) ([]Entry, error) {
 	if limit <= 0 {
 		limit = 5
 	}
@@ -248,7 +265,7 @@ func (m *Memory) searchKeyword(ctx context.Context, query string, limit int) ([]
 	rows, err := m.pool.Query(ctx, `
 		SELECT id, type, content, summary, session_id, turn_number, created_at
 		FROM memory_entries
-		WHERE search_vector @@ plainto_tsquery('english', $1)
+		WHERE search_vector @@ plainto_tsquery('english', $1) AND COALESCE(status,'active') = 'active'
 		ORDER BY ts_rank(search_vector, plainto_tsquery('english', $1)) DESC,
 		         created_at DESC
 		LIMIT $2

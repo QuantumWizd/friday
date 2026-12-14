@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 
@@ -24,7 +26,9 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
+	"github.com/raghulr/voice-research-assistant/internal/learning"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
+	"github.com/raghulr/voice-research-assistant/internal/models"
 	"github.com/raghulr/voice-research-assistant/internal/nim"
 	"github.com/raghulr/voice-research-assistant/internal/orchestrator"
 	"github.com/raghulr/voice-research-assistant/internal/persona"
@@ -123,6 +127,25 @@ func run() error {
 	log.Info("memory system initialized")
 
 	orch := orchestrator.New(searchTool, fetchTool, llmTool, mem, store, &cfg.Security, log)
+
+	// Self-learning: Friday researches topics on the web, distils facts and saves
+	// them (memory_entries type 'fact') plus a training example for later fine-tuning.
+	if err := store.EnsureKnowledgeTables(ctx); err != nil {
+		log.Warn("learning: could not prepare knowledge tables — learned facts won't be saved", zap.Error(err))
+	}
+	learnMax, _ := strconv.Atoi(os.Getenv("FRIDAY_LEARN_MAX_PER_DAY"))
+	learner := &learning.Learner{
+		Search: searchTool, Fetch: fetchTool, Chat: orch.Complete,
+		Facts: mem, Ledger: mem, Model: llmModel, Log: log, MaxPerDay: learnMax,
+		Sink: func(ctx context.Context, input, output, model string) error {
+			return store.StoreTrainingData(ctx, &models.TrainingDataRecord{
+				ID: uuid.New(), CreatedAt: time.Now(), TaskType: models.TrainingDataTypeKnowledge,
+				Input: input, Output: output, ModelUsed: model,
+			})
+		},
+	}
+	orch.SetLearner(learner)
+	knowledgeHandler := api.NewKnowledgeHandler(mem, learner, log)
 	handler := api.NewHandler(orch, store, log)
 
 	// ── Voice API setup ───────────────────────────────────────────────────────
@@ -347,7 +370,7 @@ func run() error {
 	log.Info("world + sky pages ready", zap.Any("keys", worldClient.Status()))
 	worldHandler := api.NewWorldHandler(worldClient)
 
-	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, store, log)
+	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, store, log)
 
 	if cfg.Digest.CronSchedule != "" && len(cfg.Digest.Sources) > 0 {
 		c := cron.New()

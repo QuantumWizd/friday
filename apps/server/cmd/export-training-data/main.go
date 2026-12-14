@@ -16,7 +16,7 @@ import (
 
 func main() {
 	// Command line flags
-	taskType := flag.String("task", "", "Task type: search_query_generation, summarization, draft_proposal (empty for all)")
+	taskType := flag.String("task", "", "Task type: search_query_generation, summarization, draft_proposal, knowledge_distillation (empty for all)")
 	format := flag.String("format", "alpaca", "Export format: alpaca or chatml")
 	outputDir := flag.String("output", "./training-data", "Output directory")
 	validatedOnly := flag.Bool("validated", false, "Export only validated records")
@@ -56,6 +56,7 @@ func main() {
 			models.TrainingDataTypeSearchQuery,
 			models.TrainingDataTypeSummarize,
 			models.TrainingDataTypeProposeDraft,
+			models.TrainingDataTypeKnowledge,
 		}
 	} else {
 		taskTypes = append(taskTypes, models.TrainingDataType(*taskType))
