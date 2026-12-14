@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,6 +40,7 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/storage"
 	"github.com/raghulr/voice-research-assistant/internal/tools"
 	googletools "github.com/raghulr/voice-research-assistant/internal/tools/google"
+	"github.com/raghulr/voice-research-assistant/internal/trader"
 	"github.com/raghulr/voice-research-assistant/internal/voice"
 	rtcpkg "github.com/raghulr/voice-research-assistant/internal/webrtc"
 	"github.com/raghulr/voice-research-assistant/internal/world"
@@ -388,6 +390,18 @@ func run() error {
 		daily.Notify = alertWatcher.Notify
 	}
 	knowledgeHandler.RunDaily = daily.Run
+
+	// Autonomous paper trader: off unless FRIDAY_TRADER=on. Paper money only.
+	if err := store.EnsureTraderTables(ctx); err != nil {
+		log.Warn("trader tables unavailable", zap.Error(err))
+	}
+	aiTrader := trader.New(stockSvc, store, cfg.Stocks.DataDir, strings.EqualFold(os.Getenv("FRIDAY_TRADER"), "on"), log)
+	aiTrader.BaseURL = baseURL
+	if alertWatcher.Enabled() {
+		aiTrader.Notify = alertWatcher.Notify
+	}
+	stockHandler.Trader = aiTrader
+	go aiTrader.Run(context.Background())
 
 	// Self-improvement: log tool performance, reflect weekly, propose rule
 	// changes that only apply once the user approves them.

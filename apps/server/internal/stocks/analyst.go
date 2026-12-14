@@ -34,6 +34,11 @@ type AIView struct {
 	Reasons       []string       `json:"reasons"`
 	Risks         []string       `json:"risks"`
 	Headlines     []HeadlineView `json:"headlines"`
+
+	// What the model was asked and what it said, kept for the trading journal
+	// and training data. Not sent to the browser.
+	Prompt string `json:"-"`
+	Raw    string `json:"-"`
 }
 
 // Analyst calls Groq's OpenAI-compatible chat API.
@@ -136,6 +141,7 @@ func (a *Analyst) Analyze(ctx context.Context, symbol, name string, t *Technical
 	if err := json.Unmarshal([]byte(content), &v); err != nil {
 		return nil, fmt.Errorf("groq: could not parse analysis: %w", err)
 	}
+	v.Prompt, v.Raw = systemPrompt+"\n\n"+b.String(), content
 	v.Verdict = strings.ToUpper(strings.TrimSpace(v.Verdict))
 	if v.Verdict != "BUY" && v.Verdict != "SELL" {
 		v.Verdict = "HOLD"

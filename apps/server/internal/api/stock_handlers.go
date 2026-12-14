@@ -26,6 +26,9 @@ type StockHandler struct {
 	store  *storage.Storage // forecasts + AI decisions are saved here (nil = not saved)
 	logger *zap.Logger
 
+	// Trader is the autonomous paper trader (nil = not set up).
+	Trader TraderControl
+
 	// TestAlert sends a test notification (set from main when alerts are on).
 	TestAlert func(ctx context.Context) error
 
@@ -65,6 +68,10 @@ func (h *StockHandler) Routes(r chi.Router) {
 		r.Post("/paper/order", h.PaperOrder)
 		r.Post("/paper/reset", h.PaperReset)
 		r.Post("/alerts/test", h.AlertTest)
+		r.Get("/trader/status", h.TraderStatus)
+		r.Post("/trader/pause", h.TraderPause(true))
+		r.Post("/trader/resume", h.TraderPause(false))
+		r.Post("/trader/run-now", h.TraderRun)
 	})
 
 	r.Get("/status", h.Status)

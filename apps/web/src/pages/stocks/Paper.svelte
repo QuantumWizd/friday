@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../../components/Icon.svelte';
+  import AITrader from './AITrader.svelte';
   import { api, refreshPaper, paperOrder, openAnalysis } from './stocks.svelte';
   import { fx, money, signedMoney, pct, tone } from '../../lib/format';
   import { toast } from '../../lib/toast.svelte';
@@ -78,6 +79,8 @@
         <button class="btn danger" onclick={reset}>Reset portfolio</button>
       </div>
     {/if}
+
+    <AITrader />
 
     <div class="metrics">
       <div><span class="k">Cash</span><span class="v mono">{money(s.cash)}</span></div>

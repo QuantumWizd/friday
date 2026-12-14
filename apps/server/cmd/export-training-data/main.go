@@ -57,6 +57,7 @@ func main() {
 			models.TrainingDataTypeSummarize,
 			models.TrainingDataTypeProposeDraft,
 			models.TrainingDataTypeKnowledge,
+			models.TrainingDataTypeTradingDecision,
 		}
 	} else {
 		taskTypes = append(taskTypes, models.TrainingDataType(*taskType))

@@ -34,7 +34,7 @@ const trainingTypeConstraint = `
 ALTER TABLE training_data DROP CONSTRAINT IF EXISTS training_data_task_type_check;
 ALTER TABLE training_data ADD CONSTRAINT training_data_task_type_check
     CHECK (task_type IN ('search_query_generation', 'summarization', 'draft_proposal',
-                         'voice_conversation', 'project_planning', 'knowledge_distillation'));
+                         'voice_conversation', 'project_planning', 'knowledge_distillation', 'trading_decision'));
 `
 
 // EnsureKnowledgeTables adds the learned-knowledge columns/tables and lets
@@ -43,12 +43,18 @@ func (s *Storage) EnsureKnowledgeTables(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, knowledgeSchema); err != nil {
 		return fmt.Errorf("create knowledge tables: %w", err)
 	}
+	return s.ensureTrainingTypes(ctx)
+}
+
+// ensureTrainingTypes lets training_data hold the newer task types. Only
+// touches the constraint when it doesn't allow them yet.
+func (s *Storage) ensureTrainingTypes(ctx context.Context) error {
 	// Only touch the constraint when it doesn't allow the new type yet.
 	var def string
 	err := s.pool.QueryRow(ctx, `
 		SELECT pg_get_constraintdef(oid) FROM pg_constraint
 		WHERE conname = 'training_data_task_type_check' AND conrelid = 'training_data'::regclass`).Scan(&def)
-	if err == nil && strings.Contains(def, "knowledge_distillation") {
+	if err == nil && strings.Contains(def, "trading_decision") {
 		return nil
 	}
 	if _, err := s.pool.Exec(ctx, trainingTypeConstraint); err != nil {

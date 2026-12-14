@@ -29,6 +29,7 @@ type Instrument struct {
 	Symbol string `json:"symbol"`
 	Name   string `json:"name"`
 	Key    string `json:"instrument_key"`
+	Series string `json:"series,omitempty"` // EQ | BE (BE = trade-to-trade)
 }
 
 const (
@@ -39,26 +40,26 @@ const (
 // builtin lets the page work for popular stocks before (or without) the
 // instrument master download. Keys are "NSE_EQ|<ISIN>".
 var builtin = map[string]Instrument{
-	"RELIANCE":   {"RELIANCE", "Reliance Industries", "NSE_EQ|INE002A01018"},
-	"TCS":        {"TCS", "Tata Consultancy Services", "NSE_EQ|INE467B01029"},
-	"HDFCBANK":   {"HDFCBANK", "HDFC Bank", "NSE_EQ|INE040A01034"},
-	"INFY":       {"INFY", "Infosys", "NSE_EQ|INE009A01021"},
-	"ICICIBANK":  {"ICICIBANK", "ICICI Bank", "NSE_EQ|INE090A01021"},
-	"SBIN":       {"SBIN", "State Bank of India", "NSE_EQ|INE062A01020"},
-	"BHARTIARTL": {"BHARTIARTL", "Bharti Airtel", "NSE_EQ|INE397D01024"},
-	"ITC":        {"ITC", "ITC", "NSE_EQ|INE154A01025"},
-	"LT":         {"LT", "Larsen & Toubro", "NSE_EQ|INE018A01030"},
-	"HINDUNILVR": {"HINDUNILVR", "Hindustan Unilever", "NSE_EQ|INE030A01027"},
-	"AXISBANK":   {"AXISBANK", "Axis Bank", "NSE_EQ|INE238A01034"},
-	"KOTAKBANK":  {"KOTAKBANK", "Kotak Mahindra Bank", "NSE_EQ|INE237A01028"},
-	"MARUTI":     {"MARUTI", "Maruti Suzuki", "NSE_EQ|INE585B01010"},
-	"SUNPHARMA":  {"SUNPHARMA", "Sun Pharmaceutical", "NSE_EQ|INE044A01036"},
-	"WIPRO":      {"WIPRO", "Wipro", "NSE_EQ|INE075A01022"},
-	"ASIANPAINT": {"ASIANPAINT", "Asian Paints", "NSE_EQ|INE021A01026"},
-	"BAJFINANCE": {"BAJFINANCE", "Bajaj Finance", "NSE_EQ|INE296A01032"},
-	"TITAN":      {"TITAN", "Titan Company", "NSE_EQ|INE280A01028"},
-	"NTPC":       {"NTPC", "NTPC", "NSE_EQ|INE733E01010"},
-	"TATASTEEL":  {"TATASTEEL", "Tata Steel", "NSE_EQ|INE081A01020"},
+	"RELIANCE":   {"RELIANCE", "Reliance Industries", "NSE_EQ|INE002A01018", "EQ"},
+	"TCS":        {"TCS", "Tata Consultancy Services", "NSE_EQ|INE467B01029", "EQ"},
+	"HDFCBANK":   {"HDFCBANK", "HDFC Bank", "NSE_EQ|INE040A01034", "EQ"},
+	"INFY":       {"INFY", "Infosys", "NSE_EQ|INE009A01021", "EQ"},
+	"ICICIBANK":  {"ICICIBANK", "ICICI Bank", "NSE_EQ|INE090A01021", "EQ"},
+	"SBIN":       {"SBIN", "State Bank of India", "NSE_EQ|INE062A01020", "EQ"},
+	"BHARTIARTL": {"BHARTIARTL", "Bharti Airtel", "NSE_EQ|INE397D01024", "EQ"},
+	"ITC":        {"ITC", "ITC", "NSE_EQ|INE154A01025", "EQ"},
+	"LT":         {"LT", "Larsen & Toubro", "NSE_EQ|INE018A01030", "EQ"},
+	"HINDUNILVR": {"HINDUNILVR", "Hindustan Unilever", "NSE_EQ|INE030A01027", "EQ"},
+	"AXISBANK":   {"AXISBANK", "Axis Bank", "NSE_EQ|INE238A01034", "EQ"},
+	"KOTAKBANK":  {"KOTAKBANK", "Kotak Mahindra Bank", "NSE_EQ|INE237A01028", "EQ"},
+	"MARUTI":     {"MARUTI", "Maruti Suzuki", "NSE_EQ|INE585B01010", "EQ"},
+	"SUNPHARMA":  {"SUNPHARMA", "Sun Pharmaceutical", "NSE_EQ|INE044A01036", "EQ"},
+	"WIPRO":      {"WIPRO", "Wipro", "NSE_EQ|INE075A01022", "EQ"},
+	"ASIANPAINT": {"ASIANPAINT", "Asian Paints", "NSE_EQ|INE021A01026", "EQ"},
+	"BAJFINANCE": {"BAJFINANCE", "Bajaj Finance", "NSE_EQ|INE296A01032", "EQ"},
+	"TITAN":      {"TITAN", "Titan Company", "NSE_EQ|INE280A01028", "EQ"},
+	"NTPC":       {"NTPC", "NTPC", "NSE_EQ|INE733E01010", "EQ"},
+	"TATASTEEL":  {"TATASTEEL", "Tata Steel", "NSE_EQ|INE081A01020", "EQ"},
 }
 
 // Upstox reads market data from Upstox's free API. The access token is
@@ -136,7 +137,7 @@ func (u *Upstox) LoadInstruments(ctx context.Context) error {
 			continue
 		}
 		sym := strings.ToUpper(r.TradingSymbol)
-		m[sym] = Instrument{Symbol: sym, Name: r.Name, Key: r.InstrumentKey}
+		m[sym] = Instrument{Symbol: sym, Name: r.Name, Key: r.InstrumentKey, Series: r.InstrumentType}
 	}
 	if len(m) == 0 {
 		return fmt.Errorf("instrument master: no NSE equities found")
@@ -317,4 +318,16 @@ func num(v any) float64 {
 		return f
 	}
 	return 0
+}
+
+// Symbols returns every loaded NSE equity (the whole market, ~2,000 names).
+func (u *Upstox) Symbols() []Instrument {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	out := make([]Instrument, 0, len(u.instruments))
+	for _, in := range u.instruments {
+		out = append(out, in)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Symbol < out[j].Symbol })
+	return out
 }
