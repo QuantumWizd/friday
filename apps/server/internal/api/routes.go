@@ -6,6 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/raghulr/voice-research-assistant/internal/alerts"
 	customMiddleware "github.com/raghulr/voice-research-assistant/internal/middleware"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
 	rtcpkg "github.com/raghulr/voice-research-assistant/internal/webrtc"
@@ -155,6 +156,11 @@ func SetupRouter(handler *Handler, voiceHandler *VoiceHandler, googleHandler *Go
 	// — is served by it; unknown pages fall back to index.html for the
 	// client-side router.
 	r.NotFound(webui.Handler().ServeHTTP)
+
+	// Meta WhatsApp webhook (delivery statuses). Public by design; verified by
+	// verify token / HMAC signature, and it only logs.
+	r.Get("/webhooks/whatsapp", alerts.WebhookHandler(logger))
+	r.Post("/webhooks/whatsapp", alerts.WebhookHandler(logger))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
