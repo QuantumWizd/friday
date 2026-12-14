@@ -47,13 +47,16 @@ type Trader struct {
 	Log     *zap.Logger
 	Now     func() time.Time
 
-	mu     sync.Mutex // guards st, last, progress
-	st     State
-	path   string
-	last   map[string]string
-	prog   string
-	runMu  sync.Mutex // one job at a time
-	active bool       // FRIDAY_TRADER=on
+	mu   sync.Mutex // guards st, last, progress
+	st   State
+	path string
+	last map[string]string
+	prog string
+	// History returns daily candles for evaluation (set from stocks.Service).
+	History func(ctx context.Context, symbol string, days int) ([]stocks.Candle, error)
+	ev      evalCache
+	runMu   sync.Mutex // one job at a time
+	active  bool       // FRIDAY_TRADER=on
 }
 
 // New builds a trader. dataDir holds its small state file; enabled mirrors

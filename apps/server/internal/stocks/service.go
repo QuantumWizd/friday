@@ -115,6 +115,15 @@ func (s *Service) getCandles(ctx context.Context, in Instrument) ([]Candle, erro
 	return data, nil
 }
 
+// DailyHistory returns raw daily candles (not cached) for backtests.
+func (s *Service) DailyHistory(ctx context.Context, symbol string, days int) ([]Candle, error) {
+	in, err := s.resolve(symbol)
+	if err != nil {
+		return nil, err
+	}
+	return s.Upstox.DailyCandles(ctx, in.Key, days)
+}
+
 // Chart returns the last `days` candles plus indicator lines.
 func (s *Service) Chart(ctx context.Context, symbol string, days int) (*Chart, error) {
 	in, err := s.resolve(symbol)

@@ -69,6 +69,7 @@ func (h *StockHandler) Routes(r chi.Router) {
 		r.Post("/paper/reset", h.PaperReset)
 		r.Post("/alerts/test", h.AlertTest)
 		r.Get("/trader/status", h.TraderStatus)
+		r.Get("/trader/scoreboard", h.TraderScoreboard)
 		r.Post("/trader/pause", h.TraderPause(true))
 		r.Post("/trader/resume", h.TraderPause(false))
 		r.Post("/trader/run-now", h.TraderRun)

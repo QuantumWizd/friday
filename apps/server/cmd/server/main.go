@@ -419,6 +419,7 @@ func run() error {
 	}
 	aiTrader := trader.New(stockSvc, store, cfg.Stocks.DataDir, strings.EqualFold(os.Getenv("FRIDAY_TRADER"), "on"), log)
 	aiTrader.BaseURL = baseURL
+	aiTrader.History = stockSvc.DailyHistory
 	if alertWatcher.Enabled() {
 		aiTrader.Notify = alertWatcher.Notify
 	}
