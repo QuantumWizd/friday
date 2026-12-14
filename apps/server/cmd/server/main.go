@@ -217,6 +217,11 @@ func run() error {
 		go func() {
 			bctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 			defer cancel()
+			if cleared, err := mem.UseEmbedModel(bctx, embedModel); err != nil {
+				log.Warn("memory: could not record the embedding model", zap.Error(err))
+			} else if cleared > 0 {
+				log.Info("memory: embedding model changed — re-embedding", zap.String("model", embedModel), zap.Int64("cleared", cleared))
+			}
 			n, err := mem.Backfill(bctx)
 			if err != nil {
 				log.Warn("memory: embedding backfill stopped (will resume next start)", zap.Int("embedded", n), zap.Error(err))

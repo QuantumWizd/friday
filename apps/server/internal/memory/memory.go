@@ -71,8 +71,9 @@ func (m *Memory) SetEmbedder(e Embedder, logf func(format string, args ...any)) 
 
 const (
 	queryEmbedTimeout = 4 * time.Second
-	// minSimilarity drops vector hits that are only vaguely related.
-	minSimilarity = 0.35
+	// minSimilarity drops vector hits that are only vaguely related. Tuned for
+	// nemotron-3.5-embed-1b: related text scores ~0.2-0.7, unrelated stays under ~0.12.
+	minSimilarity = 0.18
 )
 
 // Store saves a new memory entry. ID and CreatedAt are set if zero.

@@ -216,7 +216,7 @@ func Load() (*Config, error) {
 			// off. Many listed models 404 per-account or take 40s+ (cold starts).
 			Model:          getEnv("NVIDIA_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b"),
 			Thinking:       getEnv("NVIDIA_THINKING", "false") == "true",
-			EmbedModel:     getEnv("NVIDIA_EMBED_MODEL", "nvidia/nemotron-3-embed-1b"),
+			EmbedModel:     getEnv("NVIDIA_EMBED_MODEL", "nvidia/nemotron-3.5-embed-1b"),
 			SpeechEnabled:  getEnv("NVIDIA_SPEECH_ENABLED", "true") == "true",
 			// Empty speech server / function IDs fall back to nim.Default*.
 			SpeechServer:   getEnv("NVIDIA_SPEECH_SERVER", ""),
