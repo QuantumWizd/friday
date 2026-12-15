@@ -43,3 +43,5 @@ Voice-driven project planner. Records a planning conversation, then generates a 
 - **Database**: Aiven PostgreSQL (cloud) — all agent actions, LLM interactions, and voice turns are saved here
 - **Local LLM**: Gemma 4B, run locally via LM Studio (`http://localhost:1234/v1`) — coding-agent and the Friday server (apps/server) both default to it
 - **LLM Chain**: Claude → OpenAI → local Gemma (falls back in order if one fails or has no credits)
+
+**Local vs production data.** `docker compose up` runs its own Postgres (`friday-localdb`, port 5433) and points the local app at it, so local testing never touches the shared Aiven database used by Railway. First time: `make local-db-migrate` (from `apps/server`). Local paper books live in `apps/server/data`.

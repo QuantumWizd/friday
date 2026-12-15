@@ -19,6 +19,21 @@ services:
       - "127.0.0.1:7090:7090"
     restart: unless-stopped
 
+  # Local-only Postgres (pgvector) so testing never touches the shared Aiven DB
+  # that Railway uses. Migrate it with `make local-db-migrate`.
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: friday-localdb
+    environment:
+      POSTGRES_USER: friday
+      POSTGRES_PASSWORD: friday
+      POSTGRES_DB: friday
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - localdb:/var/lib/postgresql/data
+    restart: unless-stopped
+
   app:
     build:
       # Repo root: the image builds the Svelte UI (apps/web) and embeds it.
@@ -36,6 +51,8 @@ services:
       # because the port below is published on 127.0.0.1.
       FRIDAY_TRUST_DOCKER_HOST: "1"
       FRIDAY_FORECASTER_URL: http://forecaster:7090
+      # Overrides DATABASE_URL from .env: local testing uses the local DB only.
+      DATABASE_URL: postgres://friday:friday@db:5432/friday?sslmode=disable
     ports:
       - "127.0.0.1:7080:7080"
     volumes:
@@ -45,8 +62,12 @@ services:
     depends_on:
       - kokoro
       - forecaster
+      - db
     dns:
       - 8.8.8.8
       - 8.8.4.4
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+volumes:
+  localdb:

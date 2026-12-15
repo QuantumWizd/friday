@@ -61,3 +61,7 @@ collect-data:
 # Export training data for fine-tuning
 export-data:
 	go run ./cmd/export-training-data/main.go --format alpaca --output ./training-data
+
+# Local Postgres (docker compose `db` service) — separate from the shared Aiven DB.
+local-db-migrate:
+	goose -dir migrations postgres "postgres://friday:friday@127.0.0.1:5433/friday?sslmode=disable" up
