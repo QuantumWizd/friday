@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/raghulr/voice-research-assistant/internal/intraday"
 	"github.com/raghulr/voice-research-assistant/internal/reminders"
 	"github.com/raghulr/voice-research-assistant/internal/stocks"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
@@ -23,6 +24,13 @@ type TraderInfo interface {
 	SetPaused(paused bool)
 }
 
+// IntradayInfo is the intraday paper trader as the tools see it.
+type IntradayInfo interface {
+	Status(ctx context.Context) intraday.Status
+	Scoreboard() intraday.Scoreboard
+	SetPaused(paused bool)
+}
+
 // Journal lists recent AI trader decisions.
 type Journal interface {
 	RecentTraderDecisions(ctx context.Context, limit int) ([]storage.TraderDecision, error)
@@ -35,6 +43,7 @@ type Deps struct {
 	Reminders *reminders.Service
 	Stocks    *stocks.Service
 	Trader    TraderInfo
+	Intraday  IntradayInfo
 	Journal   Journal
 	World     *worldtools.Tools
 }
@@ -52,6 +61,7 @@ func RegisterAll(r *Registry, d Deps) {
 	registerReminders(r, d)
 	registerStocks(r, d)
 	registerTrader(r, d)
+	registerIntraday(r, d)
 }
 
 func str(args map[string]any, keys ...string) string {
@@ -480,4 +490,55 @@ func valOr(p *float64) float64 {
 		return 0
 	}
 	return *p
+}
+
+func registerIntraday(r *Registry, d Deps) {
+	if d.Intraday == nil {
+		return
+	}
+	t := d.Intraday
+	r.Register(Tool{Name: "intraday_status", Args: "{}", Desc: "the intraday paper trader: state, today's P&L, open positions, today's decisions and why, results so far",
+		Run: func(ctx context.Context, _ map[string]any) (string, error) {
+			st := t.Status(ctx)
+			state := "running"
+			switch {
+			case !st.Enabled:
+				state = "switched off on the server"
+			case st.Paused:
+				state = "paused (" + st.PauseWhy + ")"
+			case st.Halted != "":
+				state = "stopped for today (" + st.Halted + ")"
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, "Intraday paper trader is %s. Session: %s. Market regime: %s. Today: %d entries, net P&L ₹%.0f (equity ₹%.0f).\n",
+				state, st.Window, st.Regime.Regime, st.Day.Entries, st.DayPnL, st.Equity)
+			for _, p := range st.Positions {
+				fmt.Fprintf(&b, "- open %s %d %s @ ₹%.2f, stop ₹%.2f, target ₹%.2f, now ₹%.2f (%.1fR)\n", p.Side, p.Qty, p.Symbol, p.Entry, p.Stop, p.Target, p.Price, p.RNow)
+			}
+			n := 0
+			for _, x := range st.Decisions {
+				fmt.Fprintf(&b, "- %s %s %s: %s", fmtTime(x.TS), x.Action, x.Symbol, trim(x.Reason, 200))
+				if x.NetPnL != nil {
+					fmt.Fprintf(&b, " -> closed by %s, net ₹%.0f (%.1fR)", x.ExitReason, *x.NetPnL, valOr(x.RMultiple))
+				}
+				b.WriteString("\n")
+				if n++; n >= 6 {
+					break
+				}
+			}
+			sb := t.Scoreboard()
+			fmt.Fprintf(&b, "All time: %d closed trades, win rate %.0f%%, net ₹%.0f. %s\n", sb.Trades, sb.WinRatePct, sb.NetPnL, sb.Verdict)
+			return b.String(), nil
+		}})
+	toggle := func(name string, pause bool, desc string) Tool {
+		verb := map[bool]string{true: "pause", false: "resume"}[pause]
+		return Tool{Name: name, Args: "{}", Desc: desc, Write: true,
+			Draft: func(map[string]any) (string, error) { return verb + " the intraday paper trader", nil },
+			Run: func(context.Context, map[string]any) (string, error) {
+				t.SetPaused(pause)
+				return "Done — the intraday trader is now " + map[bool]string{true: "paused", false: "running"}[pause] + ".", nil
+			}}
+	}
+	r.Register(toggle("intraday_pause", true, "pause the intraday paper trader"))
+	r.Register(toggle("intraday_resume", false, "resume the intraday paper trader"))
 }

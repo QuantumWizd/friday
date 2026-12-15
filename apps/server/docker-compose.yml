@@ -51,6 +51,7 @@ services:
       # because the port below is published on 127.0.0.1.
       FRIDAY_TRUST_DOCKER_HOST: "1"
       FRIDAY_FORECASTER_URL: http://forecaster:7090
+      FRIDAY_INTRADAY: ${FRIDAY_INTRADAY:-}
       # Overrides DATABASE_URL from .env: local testing uses the local DB only.
       DATABASE_URL: postgres://friday:friday@db:5432/friday?sslmode=disable
     ports:

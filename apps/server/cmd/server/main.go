@@ -31,6 +31,7 @@ import (
 	"github.com/raghulr/voice-research-assistant/internal/integrations/openproject"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/spotify"
 	"github.com/raghulr/voice-research-assistant/internal/integrations/sysmonitor"
+	"github.com/raghulr/voice-research-assistant/internal/intraday"
 	"github.com/raghulr/voice-research-assistant/internal/learning"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/models"
@@ -425,13 +426,26 @@ func run() error {
 	}
 	stockHandler.Trader = aiTrader
 
+	// Intraday paper trader (separate book and rules): off unless FRIDAY_INTRADAY=on.
+	if err := store.EnsureIntradayTables(ctx); err != nil {
+		log.Warn("intraday tables unavailable", zap.Error(err))
+	}
+	intradayBook := intraday.NewBook(cfg.Stocks.DataDir, intraday.DefaultCosts(), intraday.DefaultLimits().SlippagePct)
+	aiIntraday := intraday.New(intraday.ServiceMarket{S: stockSvc}, stockSvc.Analyst, store, intradayBook, cfg.Stocks.DataDir,
+		strings.EqualFold(os.Getenv("FRIDAY_INTRADAY"), "on"), log)
+	aiIntraday.BaseURL = baseURL
+	if alertWatcher.Enabled() {
+		aiIntraday.Notify = alertWatcher.Notify
+	}
+	stockHandler.Intraday = aiIntraday
+
 	// One tool registry for the chat agent: calendar, mail, reminders, stocks,
 	// the AI trader and NASA/World. Anything that changes something is drafted
 	// and only runs after the user's own "yes".
 	toolReg := agenttools.NewRegistry()
 	agenttools.RegisterAll(toolReg, agenttools.Deps{
 		Google: googleClient, Reminders: reminderSvc, Stocks: stockSvc,
-		Trader: aiTrader, Journal: store, World: &worldtools.Tools{C: worldClient},
+		Trader: aiTrader, Intraday: aiIntraday, Journal: store, World: &worldtools.Tools{C: worldClient},
 	})
 	orch.SetTools(toolReg)
 	log.Info("agent tools ready", zap.Strings("tools", toolReg.Names()))
@@ -495,6 +509,7 @@ func run() error {
 		}
 	}
 	go aiTrader.Run(context.Background())
+	go aiIntraday.Run(context.Background())
 
 	// Self-improvement: log tool performance, reflect weekly, propose rule
 	// changes that only apply once the user approves them.

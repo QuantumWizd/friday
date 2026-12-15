@@ -18,6 +18,7 @@ const (
 	TrainingDataTypePlanning          TrainingDataType = "project_planning"
 	TrainingDataTypeKnowledge         TrainingDataType = "knowledge_distillation"
 	TrainingDataTypeTradingDecision   TrainingDataType = "trading_decision"
+	TrainingDataTypeIntradayDecision  TrainingDataType = "intraday_decision"
 )
 
 // TrainingDataRecord represents a single training example

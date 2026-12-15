@@ -29,6 +29,9 @@ type StockHandler struct {
 	// Trader is the autonomous paper trader (nil = not set up).
 	Trader TraderControl
 
+	// Intraday is the separate intraday paper trader (nil = not set up).
+	Intraday IntradayControl
+
 	// TestAlert sends a test notification (set from main when alerts are on).
 	TestAlert func(ctx context.Context) error
 
@@ -73,6 +76,13 @@ func (h *StockHandler) Routes(r chi.Router) {
 		r.Post("/trader/pause", h.TraderPause(true))
 		r.Post("/trader/resume", h.TraderPause(false))
 		r.Post("/trader/run-now", h.TraderRun)
+		r.Get("/intraday/status", h.IntradayStatus)
+		r.Get("/intraday/scoreboard", h.IntradayScoreboard)
+		r.Post("/intraday/pause", h.IntradayPause(true))
+		r.Post("/intraday/resume", h.IntradayPause(false))
+		r.Post("/intraday/kill", h.IntradayKill)
+		r.Post("/intraday/run-now", h.IntradayRun)
+		r.Post("/intraday/reset", h.IntradayReset)
 	})
 
 	r.Get("/status", h.Status)

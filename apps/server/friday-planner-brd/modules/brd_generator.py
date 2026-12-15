@@ -72,7 +72,7 @@ class BRDGenerator:
         print("\n[Friday] Analysing conversation and generating BRD…")
 
         # 1. Extract structured BRD data via LLM
-        brd_data = self._extract_brd(transcript, project_name)
+        brd_data = _normalize_brd(self._extract_brd(transcript, project_name))
 
         # 2. Build Word document
         doc_path = self._next_version_path()
@@ -266,6 +266,52 @@ class BRDGenerator:
         h2.font.size = Pt(13)
         h2.font.bold = True
         h2.font.color.rgb = RGBColor(0x2E, 0x74, 0xB5)
+
+
+def _txt(v) -> str:
+    """Any JSON value -> display text (models sometimes return lists/dicts where a string is expected)."""
+    if v is None:
+        return ""
+    if isinstance(v, (list, tuple)):
+        return "; ".join(_txt(x) for x in v)
+    if isinstance(v, dict):
+        return "; ".join(f"{k}: {_txt(x)}" for k, x in v.items())
+    return str(v)
+
+
+def _rows(items, prefix: str, text_key: str, defaults: dict) -> list:
+    """Coerce a list the model may have returned as plain strings into a list of dicts."""
+    if isinstance(items, (str, dict)):
+        items = [items]
+    out = []
+    for i, it in enumerate(items or [], 1):
+        if isinstance(it, dict):
+            d = {k: _txt(v) for k, v in it.items()}
+        else:
+            d = {text_key: _txt(it)}
+        d.setdefault("id", f"{prefix}-{i:02d}")
+        for k, v in defaults.items():
+            d.setdefault(k, v)
+        out.append(d)
+    return out
+
+
+def _normalize_brd(data) -> dict:
+    """Make the extracted JSON safe for _build_docx whatever shape the model used."""
+    if not isinstance(data, dict):
+        data = {}
+    for k in ("objectives", "constraints", "assumptions", "success_criteria", "out_of_scope"):
+        v = data.get(k, [])
+        if isinstance(v, (str, dict)):
+            v = [v]
+        data[k] = [_txt(x) for x in (v or [])]
+    for k in ("executive_summary", "project_name", "version", "date", "prepared_by"):
+        if k in data:
+            data[k] = _txt(data[k])
+    data["stakeholders"] = _rows(data.get("stakeholders"), "SH", "name_or_group", {"role": "", "responsibility": ""})
+    data["functional_requirements"] = _rows(data.get("functional_requirements"), "FR", "description", {"title": "", "priority": "Medium"})
+    data["non_functional_requirements"] = _rows(data.get("non_functional_requirements"), "NFR", "description", {"category": ""})
+    return data
 
 
 def _add_cover(doc: Document, data: dict) -> None:

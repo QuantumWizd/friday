@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../../components/Icon.svelte';
   import AITrader from './AITrader.svelte';
+  import IntradayTrader from './IntradayTrader.svelte';
   import { api, refreshPaper, paperOrder, openAnalysis } from './stocks.svelte';
   import { fx, money, signedMoney, pct, tone } from '../../lib/format';
   import { toast } from '../../lib/toast.svelte';
@@ -81,6 +82,7 @@
     {/if}
 
     <AITrader />
+    <IntradayTrader />
 
     <div class="metrics">
       <div><span class="k">Cash</span><span class="v mono">{money(s.cash)}</span></div>
