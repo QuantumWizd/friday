@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/raghulr/voice-research-assistant/internal/intraday"
 )
@@ -12,6 +13,8 @@ import (
 type IntradayControl interface {
 	Status(ctx context.Context) intraday.Status
 	Scoreboard() intraday.Scoreboard
+	Report(ctx context.Context, day string) intraday.Report
+	Backtest(ctx context.Context, rq intraday.BacktestRequest) (*intraday.BacktestOutput, error)
 	SetPaused(paused bool)
 	Kill(ctx context.Context)
 	RunNow(job string, force bool) error
@@ -38,6 +41,37 @@ func (h *StockHandler) IntradayScoreboard(w http.ResponseWriter, r *http.Request
 	if h.intradayOrFail(w) {
 		h.json(w, 200, h.Intraday.Scoreboard())
 	}
+}
+
+// GET /v1/stocks/intraday/report?day=YYYY-MM-DD — the full session report
+// (default today): watchlist, decisions with reasons, trades, costs,
+// reconciliation, and the hypothetical rules-only comparison.
+func (h *StockHandler) IntradayReport(w http.ResponseWriter, r *http.Request) {
+	if h.intradayOrFail(w) {
+		h.json(w, 200, h.Intraday.Report(r.Context(), r.URL.Query().Get("day")))
+	}
+}
+
+// POST /v1/stocks/intraday/backtest {"from","to","symbols":[],"capital":100000}
+// Replays the current opening-range-breakout rules over past candles in an
+// isolated in-memory book. Read-only for the live trader.
+func (h *StockHandler) IntradayBacktest(w http.ResponseWriter, r *http.Request) {
+	if !h.intradayOrFail(w) {
+		return
+	}
+	var rq intraday.BacktestRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&rq); err != nil {
+		h.json(w, 400, map[string]string{"error": "send JSON like {\"from\":\"2026-11-01\",\"to\":\"2026-11-30\"}"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
+	defer cancel()
+	out, err := h.Intraday.Backtest(ctx, rq)
+	if err != nil {
+		h.json(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	h.json(w, 200, out)
 }
 
 // POST /v1/stocks/intraday/pause | resume

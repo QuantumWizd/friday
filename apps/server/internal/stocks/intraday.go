@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
+	"time"
 )
 
 // IntradayCandles returns today's candles for a symbol at the given interval in
@@ -19,6 +21,32 @@ func (s *Service) IntradayCandles(ctx context.Context, symbol string, minutes in
 		return nil, err
 	}
 	return s.Upstox.fetch(ctx, fmt.Sprintf("/v3/historical-candle/intraday/%s/minutes/%d", url.PathEscape(in.Key), minutes))
+}
+
+// HistoricalCandles returns past intraday candles between two IST dates
+// (inclusive, yyyy-mm-dd), oldest first. Upstox allows about a month per
+// request for 1–15 minute candles, so the range is fetched in chunks.
+func (s *Service) HistoricalCandles(ctx context.Context, symbol string, minutes int, from, to time.Time) ([]Candle, error) {
+	in, err := s.resolve(symbol)
+	if err != nil {
+		return nil, err
+	}
+	var all []Candle
+	for start := from; !start.After(to); start = start.AddDate(0, 0, 28) {
+		end := start.AddDate(0, 0, 27)
+		if end.After(to) {
+			end = to
+		}
+		path := fmt.Sprintf("/v3/historical-candle/%s/minutes/%d/%s/%s", url.PathEscape(in.Key), minutes, end.Format("2006-01-02"), start.Format("2006-01-02"))
+		c, err := s.Upstox.fetch(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, c...)
+		time.Sleep(150 * time.Millisecond)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Time.Before(all[j].Time) })
+	return all, nil
 }
 
 // Complete is a plain chat completion (JSON mode) returning the raw content.

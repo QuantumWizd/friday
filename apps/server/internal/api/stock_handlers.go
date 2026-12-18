@@ -78,6 +78,8 @@ func (h *StockHandler) Routes(r chi.Router) {
 		r.Post("/trader/run-now", h.TraderRun)
 		r.Get("/intraday/status", h.IntradayStatus)
 		r.Get("/intraday/scoreboard", h.IntradayScoreboard)
+		r.Get("/intraday/report", h.IntradayReport)
+		r.Post("/intraday/backtest", h.IntradayBacktest)
 		r.Post("/intraday/pause", h.IntradayPause(true))
 		r.Post("/intraday/resume", h.IntradayPause(false))
 		r.Post("/intraday/kill", h.IntradayKill)

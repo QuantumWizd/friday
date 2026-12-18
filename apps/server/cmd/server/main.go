@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -431,9 +432,13 @@ func run() error {
 		log.Warn("intraday tables unavailable", zap.Error(err))
 	}
 	intradayBook := intraday.NewBook(cfg.Stocks.DataDir, intraday.DefaultCosts(), intraday.DefaultLimits().SlippagePct)
+	intradayShadow := intraday.NewShadowBook(cfg.Stocks.DataDir, intradayBook.Starting(), intraday.DefaultCosts(), intraday.DefaultLimits().SlippagePct)
 	aiIntraday := intraday.New(intraday.ServiceMarket{S: stockSvc}, stockSvc.Analyst, store, intradayBook, cfg.Stocks.DataDir,
 		strings.EqualFold(os.Getenv("FRIDAY_INTRADAY"), "on"), log)
 	aiIntraday.BaseURL = baseURL
+	aiIntraday.Shadow = intradayShadow
+	aiIntraday.History = intraday.ServiceMarket{S: stockSvc}
+	aiIntraday.CodeVersion = buildRevision()
 	if alertWatcher.Enabled() {
 		aiIntraday.Notify = alertWatcher.Notify
 	}
@@ -446,6 +451,7 @@ func run() error {
 	agenttools.RegisterAll(toolReg, agenttools.Deps{
 		Google: googleClient, Reminders: reminderSvc, Stocks: stockSvc,
 		Trader: aiTrader, Intraday: aiIntraday, Journal: store, World: &worldtools.Tools{C: worldClient},
+		Learn: func(lctx context.Context, topic string) (string, error) { return learnForOwner(lctx, learner, mem, topic) },
 	})
 	orch.SetTools(toolReg)
 	log.Info("agent tools ready", zap.Strings("tools", toolReg.Names()))
@@ -476,35 +482,42 @@ func run() error {
 	// may poll a bot at a time (local and Railway share a token).
 	if strings.EqualFold(os.Getenv("FRIDAY_TELEGRAM_INBOUND"), "on") {
 		tgToken, tgOwner := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")), strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
-		if tgToken == "" || tgOwner == "" {
-			log.Warn("telegram inbound: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required")
+		var hMu sync.Mutex
+		var hist []string
+		bot := telegrambot.New(tgToken, tgOwner, func(tctx context.Context, text string) (string, error) {
+			// Drafts are bound to the owner's private chat; only a plain "yes" from
+			// there approves, once, within ten minutes.
+			tctx = agenttools.WithSession(tctx, telegrambot.SessionKey(tgOwner))
+			if reply, ok := toolReg.Confirm(tctx, text); ok {
+				return reply, nil
+			}
+			hMu.Lock()
+			history := strings.Join(hist, "\n")
+			hMu.Unlock()
+			var mems []memory.Entry
+			if es, err := mem.Search(tctx, text, 4); err == nil {
+				mems = es
+			}
+			ans, err := orch.AgentAnswer(tctx, text, history, mems)
+			if err != nil {
+				return "", err
+			}
+			hMu.Lock()
+			hist = append(hist, "User: "+text, "Friday: "+ans)
+			if len(hist) > 8 {
+				hist = hist[len(hist)-8:]
+			}
+			hMu.Unlock()
+			return ans, nil
+		}, log)
+		bot.StatePath = filepath.Join(cfg.Stocks.DataDir, "telegram_offset")
+		startedAt := time.Now()
+		bot.Commands = telegrambot.Commands(sessionToolbox{toolReg, telegrambot.SessionKey(tgOwner)}, func(hctx context.Context) string {
+			return healthSummary(hctx, startedAt, store, googleClient, alertWatcher.Enabled(), aiTrader, aiIntraday)
+		}, nil)
+		if err := bot.Valid(); err != nil {
+			log.Warn("telegram inbound: not started", zap.Error(err))
 		} else {
-			var hMu sync.Mutex
-			var hist []string
-			bot := telegrambot.New(tgToken, tgOwner, func(tctx context.Context, text string) (string, error) {
-				tctx = agenttools.WithSession(tctx, "telegram")
-				if reply, ok := toolReg.Confirm(tctx, text); ok {
-					return reply, nil
-				}
-				hMu.Lock()
-				history := strings.Join(hist, "\n")
-				hMu.Unlock()
-				var mems []memory.Entry
-				if es, err := mem.Search(tctx, text, 4); err == nil {
-					mems = es
-				}
-				ans, err := orch.AgentAnswer(tctx, text, history, mems)
-				if err != nil {
-					return "", err
-				}
-				hMu.Lock()
-				hist = append(hist, "User: "+text, "Friday: "+ans)
-				if len(hist) > 8 {
-					hist = hist[len(hist)-8:]
-				}
-				hMu.Unlock()
-				return ans, nil
-			}, log)
 			go bot.Run(context.Background())
 		}
 	}

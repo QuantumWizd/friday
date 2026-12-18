@@ -32,6 +32,11 @@ func (m ServiceMarket) Daily(ctx context.Context, symbol string, days int) ([]Ca
 	return m.S.DailyHistory(ctx, symbol, days)
 }
 
+// Historical returns past candles for the backtester (stocks.Service).
+func (m ServiceMarket) Historical(ctx context.Context, symbol string, minutes int, from, to time.Time) ([]Candle, error) {
+	return m.S.HistoricalCandles(ctx, symbol, minutes, from, to)
+}
+
 var eventWords = []string{"results", "board meeting", "earnings", "q1 ", "q2 ", "q3 ", "q4 ", "dividend", "record date", "ex-date", "stock split", "bonus"}
 
 func (m ServiceMarket) EventToday(ctx context.Context, symbol string) bool {

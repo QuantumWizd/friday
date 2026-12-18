@@ -357,7 +357,7 @@ func TestManageStopFirstTargetAndSquareOff(t *testing.T) {
 }
 
 func TestKillSwitchBlocksTradingUntilResumed(t *testing.T) {
-	tr := newTestTrader(t, at(10, 30), fakeMarket{bars1: map[string][]Candle{}, bars5: map[string][]Candle{}}, "")
+	tr := newTestTrader(t, at(10, 30), fakeMarket{bars1: map[string][]Candle{"ABC": {{Time: at(10, 29), Open: 100, High: 100.2, Low: 99.9, Close: 100.1, Volume: 1}}}, bars5: map[string][]Candle{}}, "")
 	tr.Book.Open(OpenOrder{Symbol: "ABC", Side: SideLong, Qty: 1, Price: 100, Stop: 99, Target: 102})
 	tr.Kill(context.Background())
 	if len(tr.Book.Positions()) != 0 || !tr.paused() {
@@ -375,7 +375,7 @@ func TestKillSwitchBlocksTradingUntilResumed(t *testing.T) {
 
 func TestScoreboardIsHonestWithFewTrades(t *testing.T) {
 	tr := newTestTrader(t, at(10, 0), fakeMarket{}, "")
-	if sb := tr.Scoreboard(); !strings.Contains(sb.Verdict, "too few") || len(sb.Caveats) < 3 {
+	if sb := tr.Scoreboard(); !strings.Contains(sb.Verdict, "too few") || len(sb.Caveats) < 3 || !sb.Metrics.TooFew {
 		t.Fatalf("%+v", sb)
 	}
 }

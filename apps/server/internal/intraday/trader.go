@@ -38,6 +38,11 @@ type persisted struct {
 	Done      map[string]string `json:"done"`    // job -> day it last ran
 	Rejects   map[string]int    `json:"rejects"` // symbol -> rejected today
 	PrevClose float64           `json:"index_prev_close"`
+	// Seen survives a restart so a bar that was already examined today is not
+	// examined (and traded) twice.
+	Seen           []string `json:"seen,omitempty"`
+	Events         []string `json:"events,omitempty"` // today's exclusions, data gaps and failed jobs
+	ReviewNotified bool     `json:"review_notified,omitempty"`
 }
 
 // Intraday is the intraday paper trader.
@@ -46,12 +51,18 @@ type Intraday struct {
 	LLM     LLM
 	Journal Journal
 	Book    *Book
-	Limits  Limits
-	Costs   Costs
-	Notify  func(ctx context.Context, title, text, link string) error
-	BaseURL string
-	Log     *zap.Logger
-	Now     func() time.Time
+	// Shadow is the hypothetical rules-only book (nil = off). Never real paper money.
+	Shadow *Book
+	// History serves past candles for backtests (nil = backtests unavailable).
+	History History
+	// CodeVersion is recorded in every backtest result.
+	CodeVersion string
+	Limits      Limits
+	Costs       Costs
+	Notify      func(ctx context.Context, title, text, link string) error
+	BaseURL     string
+	Log         *zap.Logger
+	Now         func() time.Time
 	// EventTimes are scheduled high-impact announcements (e.g. RBI policy), IST.
 	EventTimes []time.Time
 
@@ -124,9 +135,18 @@ func (t *Intraday) rollDay() {
 		t.st.Day, t.st.Halted = day, ""
 		t.st.Rejects = map[string]int{}
 		t.st.PrevClose = 0
+		t.st.Seen, t.st.Events = nil, nil
 		t.seen = map[string]bool{}
 		t.fails = 0
 		t.save()
+		return
+	}
+	// Same day after a restart: bars already examined stay examined, so a
+	// scan can never run (and trade) twice.
+	if len(t.seen) == 0 {
+		for _, k := range t.st.Seen {
+			t.seen[k] = true
+		}
 	}
 }
 
@@ -218,7 +238,13 @@ func (t *Intraday) ResetCapital(capital float64) error {
 	if len(t.Book.Positions()) > 0 {
 		return fmt.Errorf("close the open positions first (use the kill switch)")
 	}
-	return t.Book.Reset(capital)
+	if err := t.Book.Reset(capital); err != nil {
+		return err
+	}
+	if t.Shadow != nil { // the hypothetical book must start from the same capital
+		return t.Shadow.Reset(capital)
+	}
+	return nil
 }
 
 // RunNow runs a job in the background: premarket | scan | manage | squareoff | summary.
@@ -262,6 +288,12 @@ func (t *Intraday) premarket(ctx context.Context) {
 	}
 	if len(skipped) > 0 {
 		note += " Skipped for events: " + strings.Join(skipped, "; ") + "."
+	}
+	for _, s := range skipped {
+		t.event("premarket exclusion: " + s)
+	}
+	if len(wl) == 0 {
+		t.event("premarket: watchlist is empty (no data or nothing passed the filters)")
 	}
 	var prev float64
 	if d, err := t.Market.Daily(ctx, IndexSymbol, 10); err == nil && len(d) > 0 {
@@ -315,13 +347,16 @@ func (t *Intraday) prices() map[string]float64 {
 
 func (t *Intraday) setPx(sym string, px float64) { t.mu.Lock(); t.lastPx[sym] = px; t.mu.Unlock() }
 
-func (t *Intraday) dayState(now time.Time) State {
+func (t *Intraday) dayState(now time.Time) State { return t.dayStateFor(t.Book, now) }
+
+// dayStateFor is the account situation of a book (the paper book or the shadow one).
+func (t *Intraday) dayStateFor(bk *Book, now time.Time) State {
 	prices := t.prices()
-	ds := t.Book.Day(now)
-	capital := t.Book.DayStartEquity(now)
+	ds := bk.Day(now)
+	capital := bk.DayStartEquity(now)
 	var unreal float64
 	var open []OpenPos
-	for _, p := range t.Book.Positions() {
+	for _, p := range bk.Positions() {
 		px := prices[p.Symbol]
 		if px == 0 {
 			px = p.Entry
@@ -336,8 +371,8 @@ func (t *Intraday) dayState(now time.Time) State {
 	t.mu.Lock()
 	halted, paused, reg := t.st.Halted, t.st.Paused, t.st.Regime.Regime
 	t.mu.Unlock()
-	eq := t.Book.Equity(prices)
-	peak := math.Max(t.Book.Peak(), eq)
+	eq := bk.Equity(prices)
+	peak := math.Max(bk.Peak(), eq)
 	return State{Now: now, Capital: capital, Positions: open, EntriesToday: ds.Entries, ConsecLosses: ds.ConsecLosses,
 		DayPnL: ds.RealisedNet + unreal, Peak: peak, Equity: eq, Paused: paused, Halted: halted, Regime: reg}
 }
@@ -358,10 +393,12 @@ func (t *Intraday) scan(ctx context.Context, force bool) {
 	t.setProg("scanning…")
 	defer t.setProg("")
 	say := func(s string) { t.mu.Lock(); t.lastScan = now.Format("15:04") + " " + s; t.mu.Unlock() }
+	defer t.persistSeen()
 
 	idx, err := t.Market.Intraday(ctx, IndexSymbol, 5)
 	if err != nil {
 		say("index data error: " + err.Error())
+		t.event("scan failed: index data error")
 		return
 	}
 	idx = completed(sessionOnly(idx, now), 5, now)
@@ -375,6 +412,9 @@ func (t *Intraday) scan(ctx context.Context, force bool) {
 	}
 	t.markSeen("scan|" + barKey)
 	stale := now.Sub(idx[len(idx)-1].Time.Add(5*time.Minute)) > 6*time.Minute
+	if stale {
+		t.event(fmt.Sprintf("%s stale index data: last bar %s", now.Format("15:04"), idx[len(idx)-1].Time.In(IST).Format("15:04")))
+	}
 
 	t.mu.Lock()
 	prev, wl := t.st.PrevClose, append([]WLItem(nil), t.st.Watchlist...)
@@ -491,6 +531,9 @@ func (t *Intraday) consider(ctx context.Context, s *Setup, bars []Candle, reg Re
 		return
 	}
 
+	// Eligible by code: the hypothetical rules-only portfolio takes it whatever the AI says.
+	t.shadowEnter(s, d.ID.String())
+
 	ds := t.dayStateBrief(st)
 	b := brief{Now: now.Format("2006-01-02 15:04"), Symbol: "NSE:" + s.Symbol, Setup: s, Qty: qty, RiskRupees: round2(risk), RewardRisk: round2(rr),
 		EstCosts: round2(cost), Regime: reg, LastBars: barViews(bars, 8), OpenPositons: ds.open, TradesToday: st.EntriesToday, DayPnL: round2(st.DayPnL)}
@@ -586,6 +629,7 @@ func (t *Intraday) manage(ctx context.Context) {
 			t.fails++
 			if t.fails == 3 && t.Log != nil {
 				t.Log.Warn("intraday: no price for open position", zap.String("symbol", p.Symbol))
+				t.event("no price for open position " + p.Symbol + " for 3 checks in a row")
 				t.notify(ctx, "Intraday: data problem", fmt.Sprintf("No price for %s for 3 checks in a row. Stops are not being watched; check the feed.", p.Symbol))
 			}
 			continue
@@ -594,12 +638,13 @@ func (t *Intraday) manage(ctx context.Context) {
 			t.fails = 0
 		}
 		t.setPx(p.Symbol, px)
-		t.managePos(ctx, p, bars1, px, win, now)
+		t.managePos(ctx, t.Book, p, bars1, px, win, now)
 	}
+	t.manageShadow(ctx, win, now)
 	t.riskMonitor(ctx)
 }
 
-func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px float64, win Window, now time.Time) {
+func (t *Intraday) managePos(ctx context.Context, bk *Book, p Position, bars1 []Candle, px float64, win Window, now time.Time) {
 	long := p.Side == SideLong
 	dir := 1.0
 	if !long {
@@ -630,11 +675,11 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 		if p.Trailing {
 			src = "trailing-stop"
 		}
-		t.closePos(ctx, p, p.Stop, src, fmt.Sprintf("stop ₹%.2f hit", p.Stop))
+		t.closePos(ctx, bk, p, p.Stop, src, fmt.Sprintf("stop ₹%.2f hit", p.Stop))
 		return
 	}
 	if long && hi >= p.Target || !long && lo <= p.Target {
-		t.closePos(ctx, p, p.Target, "target", fmt.Sprintf("target ₹%.2f hit", p.Target))
+		t.closePos(ctx, bk, p, p.Target, "target", fmt.Sprintf("target ₹%.2f hit", p.Target))
 		return
 	}
 	// 2. Best excursion so far, and the trailing rules.
@@ -645,7 +690,7 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 	trailing := false
 	if fav >= 1 {
 		be := p.Entry + dir*(t.Costs.RoundTrip(p.Side, p.Qty, p.Entry, p.Entry)/float64(p.Qty)+p.Entry*t.Limits.SlippagePct/100*2)
-		if t.Book.TightenStop(p.Symbol, be) {
+		if bk.TightenStop(p.Symbol, be) {
 			trailing = true
 		}
 		// trail by the previous completed 5-minute bar once at breakeven
@@ -658,7 +703,7 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 					trail = prev.High
 				}
 				if long && trail > p.Stop || !long && trail < p.Stop {
-					t.Book.TightenStop(p.Symbol, trail)
+					bk.TightenStop(p.Symbol, trail)
 				}
 			}
 		}
@@ -666,12 +711,12 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 	}
 	if win == WinWindDown && (px-p.Entry)*dir > 0 {
 		be := p.Entry + dir*(t.Costs.RoundTrip(p.Side, p.Qty, p.Entry, p.Entry)/float64(p.Qty))
-		t.Book.TightenStop(p.Symbol, be)
+		bk.TightenStop(p.Symbol, be)
 	}
-	t.Book.Touch(p.Symbol, fav, trailing)
+	bk.Touch(p.Symbol, fav, trailing)
 	// 3. Time stop: +0.5R not reached within the time limit.
 	if now.Sub(p.OpenedAt) >= time.Duration(t.Limits.TimeStopMinutes)*time.Minute && math.Max(fav, p.MaxFavR) < 0.5 {
-		t.closePos(ctx, p, px, "time-stop", fmt.Sprintf("+0.5R not reached within %d minutes", t.Limits.TimeStopMinutes))
+		t.closePos(ctx, bk, p, px, "time-stop", fmt.Sprintf("+0.5R not reached within %d minutes", t.Limits.TimeStopMinutes))
 		return
 	}
 	// 4. Signal invalidation: a completed 5-minute bar after entry closes back
@@ -685,7 +730,7 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 					continue
 				}
 				if long && (k.Close < p.ORHigh || k.Close < vs[i]) || !long && (k.Close > p.ORLow || k.Close > vs[i]) {
-					t.closePos(ctx, p, px, "invalidation", "closed back inside the opening range / wrong side of VWAP")
+					t.closePos(ctx, bk, p, px, "invalidation", "closed back inside the opening range / wrong side of VWAP")
 					return
 				}
 			}
@@ -693,9 +738,12 @@ func (t *Intraday) managePos(ctx context.Context, p Position, bars1 []Candle, px
 	}
 }
 
-func (t *Intraday) closePos(ctx context.Context, p Position, px float64, source, note string) {
-	tr, err := t.Book.Close(p.Symbol, px, source, note, t.now())
+func (t *Intraday) closePos(ctx context.Context, bk *Book, p Position, px float64, source, note string) {
+	tr, err := bk.Close(p.Symbol, px, source, note, t.now())
 	if err != nil {
+		return
+	}
+	if bk != t.Book { // the hypothetical rules-only portfolio: no alerts, no training labels
 		return
 	}
 	t.mu.Lock()
@@ -749,9 +797,19 @@ func (t *Intraday) squareOff(ctx context.Context, source, note string) {
 			t.mu.Unlock()
 		}
 		if px == 0 {
-			px = p.Entry
+			// No price at all: never invent a fill. The position stays open and
+			// the owner is told, so the feed can be checked.
+			t.event("square-off: no price for " + p.Symbol + ", position left open")
+			t.notify(ctx, "Intraday: cannot square off "+p.Symbol, "No price available for "+p.Symbol+". It is still open in the paper book; no fill was invented. Check the data feed.")
+			continue
 		}
-		t.closePos(ctx, p, px, source, note)
+		t.closePos(ctx, t.Book, p, px, source, note)
+	}
+	t.squareOffShadow(ctx, source, note)
+	if source == "square-off" && t.Limits.WindowAt(t.now()) == WinSquare {
+		if n := len(t.Book.Positions()); n > 0 {
+			t.event(fmt.Sprintf("%d position(s) still open after the 15:10 square-off", n))
+		}
 	}
 }
 
@@ -768,30 +826,41 @@ func (t *Intraday) Kill(ctx context.Context) {
 
 // ── end of day ──────────────────────────────────────────────────────────
 
-// DaySummary is the post-market report.
-type DaySummary struct {
-	DayStats
-	Equity     float64 `json:"equity"`
-	WinRatePct float64 `json:"win_rate_pct"`
-	Open       int     `json:"open_positions"`
-}
-
 func (t *Intraday) summary(ctx context.Context) {
 	now := t.now()
-	ds := t.Book.Day(now)
-	s := DaySummary{DayStats: ds, Equity: round2(t.Book.Equity(nil)), Open: len(t.Book.Positions())}
-	if ds.Closed > 0 {
-		s.WinRatePct = round2(float64(ds.Wins) / float64(ds.Closed) * 100)
-	}
+	rep := t.Report(ctx, now.Format("2006-01-02"))
+	s := rep.Summary
 	note := ""
 	if s.Open > 0 {
 		note = "WARNING: positions still open after close — check the feed."
+		t.event("positions still open at the end of the session")
+	}
+	if len(rep.Reconciliation) > 0 {
+		note += " Book does not reconcile: " + strings.Join(rep.Reconciliation, "; ")
 	}
 	if t.Journal != nil {
-		_ = t.Journal.SaveIntradayDaily(ctx, ds.Day, s, note)
+		_ = t.Journal.SaveIntradayDaily(ctx, s.Day, rep, strings.TrimSpace(note))
 	}
 	t.notify(ctx, "Intraday summary", fmt.Sprintf("%d entries, %d closed (%d wins) · net ₹%.0f after ₹%.0f costs · slippage ₹%.0f · equity ₹%.0f %s",
-		ds.Entries, ds.Closed, ds.Wins, ds.RealisedNet, ds.Costs, ds.Slippage, s.Equity, note))
+		s.Entries, s.Closed, s.Wins, s.RealisedNet, s.Costs, s.Slippage, s.Equity, strings.TrimSpace(note)))
+	t.reviewCheck(ctx)
+}
+
+// reviewCheck flags (once) when 50 closed trades have a non-positive net
+// expectancy. It only proposes a pause: the owner confirms it.
+func (t *Intraday) reviewCheck(ctx context.Context) {
+	m := ComputeMetrics(t.Book.Closed(), t.Book.Starting())
+	if !m.ReviewNeeded {
+		return
+	}
+	t.mu.Lock()
+	done := t.st.ReviewNotified
+	t.st.ReviewNotified = true
+	t.save()
+	t.mu.Unlock()
+	if !done {
+		t.notify(ctx, "Intraday: strategy review needed", m.ReviewNote+" To pause it, ask Friday to pause the intraday trader and reply yes.")
+	}
 }
 
 // ── status and scoreboard ───────────────────────────────────────────────
@@ -862,59 +931,29 @@ func (t *Intraday) Status(ctx context.Context) Status {
 
 // Scoreboard summarises every closed intraday trade.
 type Scoreboard struct {
-	Trades       int      `json:"trades"`
-	Wins         int      `json:"wins"`
-	WinRatePct   float64  `json:"win_rate_pct"`
-	AvgR         float64  `json:"avg_r"`
-	NetPnL       float64  `json:"net_pnl"`
-	Costs        float64  `json:"costs"`
-	Slippage     float64  `json:"slippage"`
-	Expectancy50 float64  `json:"expectancy_last_50"` // avg net ₹ per trade
-	Verdict      string   `json:"verdict"`
-	Caveats      []string `json:"caveats"`
+	Metrics    Metrics          `json:"metrics"`
+	Comparison ShadowComparison `json:"comparison"`
+	Verdict    string           `json:"verdict"`
+	Caveats    []string         `json:"caveats"`
 }
 
 func (t *Intraday) Scoreboard() Scoreboard {
-	cl := t.Book.Closed()
-	sb := Scoreboard{Trades: len(cl)}
-	var sumR float64
-	for _, c := range cl {
-		if c.Net > 0 {
-			sb.Wins++
-		}
-		sumR += c.R
-		sb.NetPnL += c.Net
-		sb.Costs += c.Costs
-		sb.Slippage += c.Slippage
-	}
-	if len(cl) > 0 {
-		sb.WinRatePct = round2(float64(sb.Wins) / float64(len(cl)) * 100)
-		sb.AvgR = round2(sumR / float64(len(cl)))
-	}
-	last := cl
-	if len(last) > 50 {
-		last = last[len(last)-50:]
-	}
-	var s50 float64
-	for _, c := range last {
-		s50 += c.Net
-	}
-	if len(last) > 0 {
-		sb.Expectancy50 = round2(s50 / float64(len(last)))
-	}
-	sb.NetPnL, sb.Costs, sb.Slippage = round2(sb.NetPnL), round2(sb.Costs), round2(sb.Slippage)
+	cmp := t.comparison()
+	m := cmp.Paper
+	sb := Scoreboard{Metrics: m, Comparison: cmp}
 	switch {
-	case sb.Trades < 30:
-		sb.Verdict = fmt.Sprintf("Only %d closed trades so far: far too few to judge. Aim for 50+ before drawing conclusions.", sb.Trades)
-	case sb.Expectancy50 <= 0:
-		sb.Verdict = "Net expectancy after costs over the recent trades is zero or negative: the rules say pause and rethink the strategy."
+	case m.TooFew:
+		sb.Verdict = m.SampleNote
+	case m.ReviewNeeded:
+		sb.Verdict = m.ReviewNote
 	default:
-		sb.Verdict = "Net expectancy after costs is positive so far. Keep paper trading; sample size and regime changes can still reverse this."
+		sb.Verdict = "Net expectancy after costs is positive so far. That alone does not establish an edge: sample size and regime changes can still reverse it."
 	}
 	sb.Caveats = []string{
 		"Paper fills assume the 1-minute bar price plus a flat slippage; real fills will be worse.",
 		"About 7 in 10 individual intraday traders lose money (SEBI, FY23). Automation does not change those odds by itself.",
 		"Only the opening-range-breakout setup is implemented; bid-ask spread and ASM/GSM checks are not available from the data feed.",
+		"The rules-only comparison is hypothetical, not real paper trades.",
 	}
 	return sb
 }

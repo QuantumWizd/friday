@@ -160,6 +160,42 @@ func (r *Registry) Confirm(ctx context.Context, text string) (reply string, hand
 	return "", false
 }
 
+// Propose drafts a write tool for the user to approve and returns the draft
+// exactly as the user should see it (nothing is executed). Used by slash
+// commands such as /learn, which must behave like any other write: shown
+// first, run only after the user's own plain "yes".
+func (r *Registry) Propose(ctx context.Context, name string, args map[string]any) (string, error) {
+	r.mu.RLock()
+	t, ok := r.tools[name]
+	r.mu.RUnlock()
+	if !ok || !t.Write {
+		return "", fmt.Errorf("%s is not a tool that needs confirmation", name)
+	}
+	key := sessionOf(ctx)
+	if key == "" {
+		return "", fmt.Errorf("%s needs an interactive chat so you can confirm it", name)
+	}
+	draft, err := t.Draft(args)
+	if err != nil {
+		return "", err
+	}
+	r.pending.Put(key, Action{Tool: name, Args: args, Draft: draft})
+	return "📝 Waiting for your yes:\n" + draft + "\n(Reply yes to go ahead, or no / /cancel to drop it. It expires in 10 minutes.)", nil
+}
+
+// Cancel drops the pending draft of this conversation without running it.
+func (r *Registry) Cancel(ctx context.Context) bool {
+	key := sessionOf(ctx)
+	if key == "" {
+		return false
+	}
+	if _, ok := r.pending.Peek(key); !ok {
+		return false
+	}
+	r.pending.Clear(key)
+	return true
+}
+
 // DraftSince returns the draft created in this session after the given
 // marker (see Marker), so the answer can show it verbatim.
 func (r *Registry) DraftSince(ctx context.Context, marker int64) string {

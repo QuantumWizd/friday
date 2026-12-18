@@ -117,10 +117,28 @@
     </div>
 
     {#if sb}
+      {@const m = sb.metrics}
+      {@const na = (v, f) => (v === null || v === undefined ? 'unavailable' : f(v))}
+      {@const h = sb.comparison?.rules_only}
       <div class="decs">
-        <span class="label">Scoreboard</span>
-        <div class="small">{sb.trades} closed · win rate {sb.win_rate_pct}% · avg {sb.avg_r}R · net {inr(sb.net_pnl)} after {inr(sb.costs)} costs · slippage {inr(sb.slippage)}</div>
+        <span class="label">Scoreboard (real paper trades)</span>
+        <div class="small">{m.closed_trades} closed · net {inr(m.net_pnl)} after {inr(m.costs)} costs · slippage {inr(m.slippage)}</div>
+        <div class="small">
+          win rate {na(m.win_rate_pct, (v) => v + '%')} · avg win {na(m.avg_win, inr)} · avg loss {na(m.avg_loss, inr)} ·
+          profit factor {na(m.profit_factor, (v) => v)} · net expectancy {na(m.net_expectancy, (v) => inr(v) + '/trade')} ·
+          max drawdown {inr(m.max_drawdown)} ({m.max_drawdown_pct}%)
+        </div>
+        <div class="faint small">Sharpe: {na(m.sharpe, (v) => v)} — {m.sharpe_note}</div>
         <div class="small"><b>{sb.verdict}</b></div>
+        {#if h}
+          <div class="faint small">
+            Hypothetical rules-only (every setup that passed the coded checks, AI ignored; not real trades):
+            {h.closed_trades} closed · net {inr(h.net_pnl)} · expectancy {na(h.net_expectancy, (v) => inr(v) + '/trade')}
+            {#if sb.comparison.net_pnl_difference !== null && sb.comparison.net_pnl_difference !== undefined}
+              · AI-filtered minus rules-only {inr(sb.comparison.net_pnl_difference)}
+            {/if}
+          </div>
+        {/if}
         {#each sb.caveats as c}<div class="faint small">• {c}</div>{/each}
       </div>
     {/if}

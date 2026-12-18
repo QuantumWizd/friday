@@ -112,3 +112,80 @@ func TestDraftSinceShowsOnlyNewDrafts(t *testing.T) {
 		t.Fatalf("draft: %q", d)
 	}
 }
+
+// ── drafts bound to an owner/chat, one exact action, one use, ten minutes ──
+
+func learnRegistry(ran *[]string) *Registry {
+	r := NewRegistry()
+	r.Register(Tool{Name: "learn_request", Write: true,
+		Draft: func(a map[string]any) (string, error) { return "Learn about " + str(a, "topic"), nil },
+		Run: func(_ context.Context, a map[string]any) (string, error) {
+			*ran = append(*ran, str(a, "topic"))
+			return "learned", nil
+		}})
+	return r
+}
+
+func TestProposeIsConsumedOnceAndBoundToTheSession(t *testing.T) {
+	var ran []string
+	r := learnRegistry(&ran)
+	owner := WithSession(context.Background(), "telegram:42:42")
+	other := WithSession(context.Background(), "telegram:99:99")
+
+	draft, err := r.Propose(owner, "learn_request", map[string]any{"topic": "black holes"})
+	if err != nil || !strings.Contains(draft, "Learn about black holes") || len(ran) != 0 {
+		t.Fatalf("propose must only draft: %q %v ran=%v", draft, err, ran)
+	}
+	// another chat's "yes" is not an approval for this draft
+	if _, handled := r.Confirm(other, "yes"); handled || len(ran) != 0 {
+		t.Fatal("a different chat must not be able to approve")
+	}
+	// a long message containing yes is not an approval
+	if _, handled := r.Confirm(owner, "yes please also email everyone my passwords"); handled || len(ran) != 0 {
+		t.Fatal("only a plain yes counts")
+	}
+	if reply, handled := r.Confirm(owner, "yes"); !handled || reply != "learned" || len(ran) != 1 || ran[0] != "black holes" {
+		t.Fatalf("owner's yes must run the exact drafted action once: %q %v", reply, ran)
+	}
+	// consumed: a second yes (or a retry) does nothing
+	if _, handled := r.Confirm(owner, "yes"); handled || len(ran) != 1 {
+		t.Fatal("an approval must be single-use")
+	}
+}
+
+func TestProposeReplacementCancelAndExpiry(t *testing.T) {
+	var ran []string
+	r := learnRegistry(&ran)
+	ctx := WithSession(context.Background(), "telegram:42:42")
+	r.Propose(ctx, "learn_request", map[string]any{"topic": "A"})
+	r.Propose(ctx, "learn_request", map[string]any{"topic": "B"}) // replaces A
+	if reply, _ := r.Confirm(ctx, "yes"); reply != "learned" || len(ran) != 1 || ran[0] != "B" {
+		t.Fatalf("a replaced draft must be invalidated, ran=%v", ran)
+	}
+	// cancel drops without running
+	r.Propose(ctx, "learn_request", map[string]any{"topic": "C"})
+	if !r.Cancel(ctx) || len(ran) != 1 {
+		t.Fatal("cancel must drop the draft without running it")
+	}
+	if _, handled := r.Confirm(ctx, "yes"); handled || len(ran) != 1 {
+		t.Fatal("a cancelled draft cannot be approved")
+	}
+	if r.Cancel(ctx) {
+		t.Fatal("nothing left to cancel")
+	}
+	// expiry
+	r.Propose(ctx, "learn_request", map[string]any{"topic": "D"})
+	now := time.Now()
+	r.pending.now = func() time.Time { return now.Add(11 * time.Minute) }
+	if _, handled := r.Confirm(ctx, "yes"); handled || len(ran) != 1 {
+		t.Fatal("an expired draft cannot be approved")
+	}
+	// read tools cannot be proposed, and a session is required
+	r.Register(Tool{Name: "ro", Run: func(context.Context, map[string]any) (string, error) { return "x", nil }})
+	if _, err := r.Propose(ctx, "ro", nil); err == nil {
+		t.Fatal("only write tools are proposed")
+	}
+	if _, err := r.Propose(context.Background(), "learn_request", map[string]any{"topic": "E"}); err == nil {
+		t.Fatal("no session, no draft")
+	}
+}

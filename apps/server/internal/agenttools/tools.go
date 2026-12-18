@@ -46,6 +46,9 @@ type Deps struct {
 	Intraday  IntradayInfo
 	Journal   Journal
 	World     *worldtools.Tools
+	// Learn researches a topic on the web and saves source-cited facts. It
+	// returns what was saved, with sources and dates. Nil = learning is off.
+	Learn func(ctx context.Context, topic string) (string, error)
 }
 
 // untrusted marks text that came from outside (mail, web, news) so the model
@@ -62,6 +65,7 @@ func RegisterAll(r *Registry, d Deps) {
 	registerStocks(r, d)
 	registerTrader(r, d)
 	registerIntraday(r, d)
+	registerLearn(r, d)
 }
 
 func str(args map[string]any, keys ...string) string {
@@ -527,7 +531,12 @@ func registerIntraday(r *Registry, d Deps) {
 				}
 			}
 			sb := t.Scoreboard()
-			fmt.Fprintf(&b, "All time: %d closed trades, win rate %.0f%%, net ₹%.0f. %s\n", sb.Trades, sb.WinRatePct, sb.NetPnL, sb.Verdict)
+			m := sb.Metrics
+			wr := "n/a"
+			if m.WinRatePct != nil {
+				wr = fmt.Sprintf("%.0f%%", *m.WinRatePct)
+			}
+			fmt.Fprintf(&b, "All time: %d closed trades, win rate %s, net ₹%.0f after costs. %s\n", m.ClosedTrades, wr, m.NetPnL, sb.Verdict)
 			return b.String(), nil
 		}})
 	toggle := func(name string, pause bool, desc string) Tool {
@@ -541,4 +550,30 @@ func registerIntraday(r *Registry, d Deps) {
 	}
 	r.Register(toggle("intraday_pause", true, "pause the intraday paper trader"))
 	r.Register(toggle("intraday_resume", false, "resume the intraday paper trader"))
+}
+
+// ── Learning ───────────────────────────────────────────────────────────────
+
+// registerLearn is the confirmed way to teach Friday a topic: it is a write
+// (it spends web reads and the daily learning budget and changes memory), so
+// it is drafted and runs only after the owner's own "yes".
+func registerLearn(r *Registry, d Deps) {
+	if d.Learn == nil {
+		return
+	}
+	r.Register(Tool{Name: "learn_request", Args: `{"topic": "how black holes form"}`,
+		Desc: "learn a topic on the web and save the facts (with sources) to memory", Write: true,
+		Draft: func(a map[string]any) (string, error) {
+			topic := str(a, "topic")
+			if len([]rune(topic)) < 3 {
+				return "", fmt.Errorf("tell me what to learn, e.g. /learn how black holes form")
+			}
+			if len([]rune(topic)) > 200 {
+				return "", fmt.Errorf("that topic is too long: keep it under 200 characters")
+			}
+			return fmt.Sprintf("Learn about %q: search the web, read the top pages, and save short facts with their source links and today's date to your memory. This uses part of today's learning budget.", topic), nil
+		},
+		Run: func(ctx context.Context, a map[string]any) (string, error) {
+			return d.Learn(ctx, str(a, "topic"))
+		}})
 }
