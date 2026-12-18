@@ -12,6 +12,7 @@
     { id: 'world', href: '/world', icon: 'globe', label: 'World' },
     { id: 'sky', href: '/sky', icon: 'sky', label: 'Sky' },
     { id: 'proposals', href: '/proposals', icon: 'bulb', label: 'Learning' },
+    { id: 'intelligence', href: '/intelligence', icon: 'brain', label: 'Intelligence' },
   ];
 </script>
 

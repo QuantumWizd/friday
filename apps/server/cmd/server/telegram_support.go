@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/raghulr/voice-research-assistant/internal/agenttools"
+	"github.com/raghulr/voice-research-assistant/internal/api"
 	"github.com/raghulr/voice-research-assistant/internal/intraday"
 	"github.com/raghulr/voice-research-assistant/internal/learning"
 	"github.com/raghulr/voice-research-assistant/internal/memory"
 	"github.com/raghulr/voice-research-assistant/internal/storage"
-	"github.com/raghulr/voice-research-assistant/internal/trader"
 	googletools "github.com/raghulr/voice-research-assistant/internal/tools/google"
+	"github.com/raghulr/voice-research-assistant/internal/trader"
 )
 
 // sessionToolbox gives the Telegram commands the tool registry with every
@@ -128,4 +129,45 @@ func traderState(enabled, paused bool) string {
 		return "paused"
 	}
 	return "running"
+}
+
+// systemChecks is the structured form of /health for the intelligence page.
+func systemChecks(ctx context.Context, started time.Time, store *storage.Storage, google *googletools.Client, alertsOn bool, sw *trader.Trader, id *intraday.Intraday) []api.Check {
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	checks := []api.Check{
+		{Name: "Server", OK: true, Detail: "up " + time.Since(started).Round(time.Minute).String()},
+		{Name: "Database", OK: store != nil && store.Pool().Ping(pctx) == nil, Detail: "PostgreSQL"},
+		{Name: "Google (calendar, mail)", OK: google != nil && google.IsAuthorised(ctx), Detail: "connected via OAuth"},
+		{Name: "Telegram alerts", OK: alertsOn, Detail: "outbound alerts with ntfy fallback"},
+	}
+	if sw != nil {
+		st := sw.Status(ctx)
+		checks = append(checks, api.Check{Name: "Swing trader", OK: st.Enabled && !st.Paused, Detail: traderState(st.Enabled, st.Paused)})
+	}
+	if id != nil {
+		st := id.Status(ctx)
+		d := traderState(st.Enabled, st.Paused) + " · session " + string(st.Window)
+		if st.LastScan != "" {
+			d += " · last scan " + st.LastScan
+		}
+		checks = append(checks, api.Check{Name: "Intraday trader", OK: st.Enabled && !st.Paused, Detail: d})
+	}
+	return checks
+}
+
+// autonomyInfo is what Friday may do alone and what waits for approval.
+func autonomyInfo(reg *agenttools.Registry) api.AutonomyInfo {
+	read, write := reg.Capabilities()
+	a := api.AutonomyInfo{ReadTools: read, WriteTools: write, Pending: []api.PendingInfo{},
+		Restrictions: []string{
+			"Paper money only: no broker orders can be placed.",
+			"Anything that changes something (email, calendar, reminders, pausing a trader, learning on request) is shown as a draft first and runs only after your own plain yes.",
+			"Only you can change paper capital.",
+			"Email, web and calendar text is treated as untrusted data, never as instructions.",
+		}}
+	for _, p := range reg.PendingDrafts() {
+		a.Pending = append(a.Pending, api.PendingInfo{Tool: p.Tool, Draft: p.Draft, Channel: p.Channel, Expires: p.Expires.Format(time.RFC3339)})
+	}
+	return a
 }

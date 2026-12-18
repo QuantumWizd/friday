@@ -189,3 +189,18 @@ func TestProposeReplacementCancelAndExpiry(t *testing.T) {
 		t.Fatal("no session, no draft")
 	}
 }
+
+func TestCapabilitiesAndPendingDraftsHideSessionIDs(t *testing.T) {
+	var ran []string
+	r := learnRegistry(&ran)
+	r.Register(Tool{Name: "ro", Run: func(context.Context, map[string]any) (string, error) { return "x", nil }})
+	read, write := r.Capabilities()
+	if len(read) != 1 || read[0] != "ro" || len(write) != 1 || write[0] != "learn_request" {
+		t.Fatalf("read=%v write=%v", read, write)
+	}
+	r.Propose(WithSession(context.Background(), "telegram:42:42"), "learn_request", map[string]any{"topic": "x y z"})
+	p := r.PendingDrafts()
+	if len(p) != 1 || p[0].Channel != "telegram" || strings.Contains(p[0].Channel+p[0].Draft+p[0].Tool, "42") {
+		t.Fatalf("pending drafts must name the channel, never the owner/chat id: %+v", p)
+	}
+}

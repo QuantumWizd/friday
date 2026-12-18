@@ -451,7 +451,9 @@ func run() error {
 	agenttools.RegisterAll(toolReg, agenttools.Deps{
 		Google: googleClient, Reminders: reminderSvc, Stocks: stockSvc,
 		Trader: aiTrader, Intraday: aiIntraday, Journal: store, World: &worldtools.Tools{C: worldClient},
-		Learn: func(lctx context.Context, topic string) (string, error) { return learnForOwner(lctx, learner, mem, topic) },
+		Learn: func(lctx context.Context, topic string) (string, error) {
+			return learnForOwner(lctx, learner, mem, topic)
+		},
 	})
 	orch.SetTools(toolReg)
 	log.Info("agent tools ready", zap.Strings("tools", toolReg.Names()))
@@ -476,6 +478,8 @@ func run() error {
 		add("💹 Paper account", "paper_portfolio", nil)
 		return strings.Join(parts, "\n\n")
 	}
+
+	startedAtMain := time.Now()
 
 	// Two-way Telegram: chat with Friday (same agent, tools and confirmations as
 	// the web). Off unless FRIDAY_TELEGRAM_INBOUND=on, because only one process
@@ -582,7 +586,12 @@ func run() error {
 		}
 	}
 
-	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, proposalHandler, store, log)
+	intelHandler := &api.IntelligenceHandler{Pool: store.Pool(), Log: log}
+	intelHandler.System = func(sctx context.Context) []api.Check {
+		return systemChecks(sctx, startedAtMain, store, googleClient, alertWatcher.Enabled(), aiTrader, aiIntraday)
+	}
+	intelHandler.Autonomy = func() api.AutonomyInfo { return autonomyInfo(toolReg) }
+	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, proposalHandler, intelHandler, store, log)
 
 	if cfg.Digest.CronSchedule != "" && len(cfg.Digest.Sources) > 0 {
 		c := cron.New()

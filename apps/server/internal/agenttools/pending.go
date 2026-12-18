@@ -53,6 +53,21 @@ func (p *Pending) Clear(key string) {
 	p.mu.Unlock()
 }
 
+// List returns the drafts still waiting (expired ones are dropped), keyed by session.
+func (p *Pending) List() map[string]Action {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := map[string]Action{}
+	for k, a := range p.m {
+		if p.now().After(a.Expires) {
+			delete(p.m, k)
+			continue
+		}
+		out[k] = a
+	}
+	return out
+}
+
 func (p *Pending) Seq() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.seq }
 
 // Verdict is how a message answers a draft.

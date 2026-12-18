@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Tool is one capability the agent can call.
@@ -194,6 +195,42 @@ func (r *Registry) Cancel(ctx context.Context) bool {
 	}
 	r.pending.Clear(key)
 	return true
+}
+
+// Capabilities lists the tools that run freely (read) and those that need the
+// user's yes (write), sorted.
+func (r *Registry) Capabilities() (read, write []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, n := range r.order {
+		if r.tools[n].Write {
+			write = append(write, n)
+		} else {
+			read = append(read, n)
+		}
+	}
+	sort.Strings(read)
+	sort.Strings(write)
+	return read, write
+}
+
+// PendingDrafts lists drafts waiting for a yes, without session identifiers.
+func (r *Registry) PendingDrafts() []PendingDraft {
+	var out []PendingDraft
+	for key, a := range r.pending.List() {
+		ch := "web"
+		if strings.HasPrefix(key, "telegram") {
+			ch = "telegram"
+		}
+		out = append(out, PendingDraft{Tool: a.Tool, Draft: a.Draft, Channel: ch, Expires: a.Expires})
+	}
+	return out
+}
+
+// PendingDraft is a drafted action as shown on the intelligence page.
+type PendingDraft struct {
+	Tool, Draft, Channel string
+	Expires              time.Time
 }
 
 // DraftSince returns the draft created in this session after the given
