@@ -157,11 +157,14 @@ type AutoStore interface {
 // articles, paced towards Target facts per (IST) day.
 type AutoLearner struct {
 	Learner *Learner
-	Store   AutoStore
-	Feeds   []Feed
-	HTTP    *http.Client
-	Log     *zap.Logger
-	Notify  func(ctx context.Context, text string) // optional daily summary
+	// Chat, when set, distils articles instead of Learner.Chat so bulk reading
+	// doesn't use the chat model's rate limit.
+	Chat   ChatFunc
+	Store  AutoStore
+	Feeds  []Feed
+	HTTP   *http.Client
+	Log    *zap.Logger
+	Notify func(ctx context.Context, text string) // optional daily summary
 
 	Target      int           // facts per day (default 1500)
 	BatchSize   int           // articles per tick (default 8)
@@ -421,7 +424,13 @@ func (a *AutoLearner) learnOne(ctx context.Context, it Item) {
 		return
 	}
 	title := fmt.Sprintf("%s (%s)", it.Title, it.Feed.Name)
-	_, err = a.Learner.LearnFromPages(ctx, title, it.Feed.Category, []Page{{URL: it.Link, Title: title, Text: text}})
+	l := a.Learner
+	if a.Chat != nil {
+		c := *a.Learner // copy: same stores, different model
+		c.Chat = a.Chat
+		l = &c
+	}
+	_, err = l.LearnFromPages(ctx, title, it.Feed.Category, []Page{{URL: it.Link, Title: title, Text: text}})
 	a.mu.Lock()
 	a.st.ArticlesRead++
 	a.mu.Unlock()

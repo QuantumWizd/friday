@@ -256,3 +256,37 @@ func truncate(s string, n int) string {
 	}
 	return s[:n] + "..."
 }
+
+// Complete runs one system+user chat completion on model and returns the text.
+func (c *Client) Complete(ctx context.Context, model, system, user string) (string, error) {
+	body, _ := json.Marshal(map[string]any{
+		"model":       model,
+		"temperature": 0.1,
+		"max_tokens":  2048,
+		// Nemotron is a reasoning model: without this it spends the budget
+		// thinking, returns empty content and times out on long prompts.
+		"chat_template_kwargs": map[string]any{"enable_thinking": false},
+		"messages": []map[string]string{
+			{"role": "system", "content": system},
+			{"role": "user", "content": user},
+		},
+	})
+	res, err := c.Chat(ctx, body)
+	if err != nil {
+		return "", err
+	}
+	if res.Status < 200 || res.Status >= 300 {
+		return "", fmt.Errorf("nim chat: status %d", res.Status)
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(res.Body, &out); err != nil || len(out.Choices) == 0 {
+		return "", fmt.Errorf("nim chat: unreadable reply")
+	}
+	return out.Choices[0].Message.Content, nil
+}

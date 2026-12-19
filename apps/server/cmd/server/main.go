@@ -428,6 +428,17 @@ func run() error {
 			if alertWatcher.Enabled() {
 				autoLearner.Notify = func(c context.Context, t string) { _ = alertWatcher.Notify(c, "Friday learning", t, "") }
 			}
+			if nimClient.Configured() && cfg.Nvidia.Model != "" && os.Getenv("FRIDAY_AUTOLEARN_MODEL") != "groq" {
+				nimModel := cfg.Nvidia.Model
+				autoLearner.Chat = func(c context.Context, system, user string) (string, error) {
+					out, err := nimClient.Complete(c, nimModel, system, user)
+					if err != nil { // NIM's hosted endpoint sometimes times out: fall back to the normal chat model
+						return orch.Complete(c, system, user)
+					}
+					return out, nil
+				}
+				log.Info("autolearn: using NVIDIA model", zap.String("model", nimModel))
+			}
 			knowledgeHandler.Auto = autoLearner
 			go autoLearner.Run(ctx)
 		}
