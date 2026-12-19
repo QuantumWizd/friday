@@ -48,6 +48,10 @@ Deployed on Railway (project `celebrated-victory`, service `friday`). The shared
 - Design principle: **hard limits live in code; the LLM only confirms or vetoes.** Missing/malformed AI output means no trade. Code recomputes size and costs.
 - Scoreboards honestly report "too few trades to judge". Neither strategy has a proven edge.
 
+## Auto-learning (feeds)
+
+`FRIDAY_AUTOLEARN=on` (default off) makes `learning.AutoLearner` read ~26 RSS/Atom feeds (tech, code, machines, news, war) every 5 min, distil facts per article and pace towards `FRIDAY_AUTOLEARN_FACTS_PER_DAY` (default 1500, IST day). Origins `tech|code|machines|news|war`; seen URLs in `autolearn_seen` (migration 00021); `news`/`war` facts pruned after `FRIDAY_AUTOLEARN_NEWS_TTL_DAYS` (30). Status/control: `GET /v1/knowledge/auto`, `POST /v1/knowledge/auto/{pause,resume,run}`; also on the Intelligence page. It shares the Groq token budget with chat: on a 429 it backs off 10 min. `LearnedToday` counts only origin `web`.
+
 ## Rules that must not be broken
 
 1. **No real money, ever.** No broker orders. Only the owner changes paper capital (`POST /v1/stocks/paper/reset`, `POST /v1/stocks/intraday/reset`).

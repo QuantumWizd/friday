@@ -25,6 +25,8 @@ type IntelligenceHandler struct {
 	System func(ctx context.Context) []Check
 	// Autonomy reports what Friday may do and what waits for approval.
 	Autonomy func() AutonomyInfo
+	// Auto reports the automatic feed learner's progress (nil = not enabled).
+	Auto func(ctx context.Context) any
 }
 
 // Check is one line of the system-health section.
@@ -159,7 +161,7 @@ func (h *IntelligenceHandler) brain(ctx context.Context) (any, error) {
 
 func (h *IntelligenceHandler) learning(ctx context.Context) (any, error) {
 	today, err := h.query(ctx, `SELECT topic, origin, facts_added, learned_at FROM knowledge_topics
-		WHERE (learned_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date ORDER BY learned_at DESC`)
+		WHERE (learned_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date AND origin NOT IN ('tech','code','machines','news','war') ORDER BY learned_at DESC LIMIT 100`)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +177,11 @@ func (h *IntelligenceHandler) learning(ctx context.Context) (any, error) {
 			webToday++
 		}
 	}
-	return row{"today": today, "per_day": days, "daily_web_budget": budget, "web_topics_today": webToday}, nil
+	out := row{"today": today, "per_day": days, "daily_web_budget": budget, "web_topics_today": webToday}
+	if h.Auto != nil {
+		out["auto"] = h.Auto(ctx)
+	}
+	return out, nil
 }
 
 func (h *IntelligenceHandler) training(ctx context.Context) (any, error) {

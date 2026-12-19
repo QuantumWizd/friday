@@ -52,6 +52,8 @@ services:
       FRIDAY_TRUST_DOCKER_HOST: "1"
       FRIDAY_FORECASTER_URL: http://forecaster:7090
       FRIDAY_INTRADAY: ${FRIDAY_INTRADAY:-}
+      FRIDAY_AUTOLEARN: ${FRIDAY_AUTOLEARN:-}
+      FRIDAY_AUTOLEARN_FACTS_PER_DAY: ${FRIDAY_AUTOLEARN_FACTS_PER_DAY:-}
       # Overrides DATABASE_URL from .env: local testing uses the local DB only.
       DATABASE_URL: postgres://friday:friday@db:5432/friday?sslmode=disable
     ports:

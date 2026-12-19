@@ -415,6 +415,24 @@ func run() error {
 	}
 	knowledgeHandler.RunDaily = daily.Run
 
+	// Automatic high-volume learning from news/tech/coding feeds. Off unless
+	// FRIDAY_AUTOLEARN=on; paced towards FRIDAY_AUTOLEARN_FACTS_PER_DAY.
+	var autoLearner *learning.AutoLearner
+	if os.Getenv("FRIDAY_AUTOLEARN") == "on" {
+		if err := mem.EnsureAutoLearn(ctx); err != nil {
+			log.Warn("autolearn: tables unavailable — not starting", zap.Error(err))
+		} else {
+			target, _ := strconv.Atoi(os.Getenv("FRIDAY_AUTOLEARN_FACTS_PER_DAY"))
+			ttl, _ := strconv.Atoi(os.Getenv("FRIDAY_AUTOLEARN_NEWS_TTL_DAYS"))
+			autoLearner = &learning.AutoLearner{Learner: learner, Store: mem, Log: log, Target: target, NewsTTLDays: ttl}
+			if alertWatcher.Enabled() {
+				autoLearner.Notify = func(c context.Context, t string) { _ = alertWatcher.Notify(c, "Friday learning", t, "") }
+			}
+			knowledgeHandler.Auto = autoLearner
+			go autoLearner.Run(ctx)
+		}
+	}
+
 	// Autonomous paper trader: off unless FRIDAY_TRADER=on. Paper money only.
 	if err := store.EnsureTraderTables(ctx); err != nil {
 		log.Warn("trader tables unavailable", zap.Error(err))
@@ -591,6 +609,9 @@ func run() error {
 		return systemChecks(sctx, startedAtMain, store, googleClient, alertWatcher.Enabled(), aiTrader, aiIntraday)
 	}
 	intelHandler.Autonomy = func() api.AutonomyInfo { return autonomyInfo(toolReg) }
+	if autoLearner != nil {
+		intelHandler.Auto = func(c context.Context) any { return autoLearner.Status(c) }
+	}
 	router := api.SetupRouter(handler, voiceHandler, googleHandler, reminderHandler, signalingHandler, intHandler, nimHandler, codeHandler, stockHandler, worldHandler, knowledgeHandler, proposalHandler, intelHandler, store, log)
 
 	if cfg.Digest.CronSchedule != "" && len(cfg.Digest.Sources) > 0 {

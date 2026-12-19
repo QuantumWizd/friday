@@ -310,10 +310,11 @@ func (m *Memory) LastLearned(ctx context.Context, topic string) (time.Time, bool
 	return t, true, nil
 }
 
-// LearnedToday counts topics learned in the last 24 hours.
+// LearnedToday counts topics researched on demand (origin 'web') in the last
+// 24 hours. Automatic feed learning is budgeted separately.
 func (m *Memory) LearnedToday(ctx context.Context) (int, error) {
 	var n int
-	err := m.pool.QueryRow(ctx, `SELECT COUNT(*) FROM knowledge_topics WHERE learned_at > now() - interval '24 hours'`).Scan(&n)
+	err := m.pool.QueryRow(ctx, `SELECT COUNT(*) FROM knowledge_topics WHERE origin = 'web' AND learned_at > now() - interval '24 hours'`).Scan(&n)
 	return n, err
 }
 

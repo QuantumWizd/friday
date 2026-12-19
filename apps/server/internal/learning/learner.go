@@ -300,6 +300,7 @@ Rules:
 - Each fact is one self-contained statement (20-300 characters) that makes sense without the page.
 - Use only what the excerpts actually say. No guessing, no outside knowledge, no opinions, no ads or navigation text.
 - Prefer definitions, laws, numbers, dates, causes and relationships. Skip anything uncertain or contradictory.
+- When the sources are news reports, state what happened and attribute claims, especially in wars and politics, to the outlet or party ("According to BBC, ..."); never present one side's claim as settled fact.
 - If the topic is not factual or the excerpts say nothing useful, return {"facts":[]}.`
 
 func distillUser(topic string, pages []page, chars int) string {
@@ -341,9 +342,11 @@ func parseFacts(raw string) []draft {
 	var whole struct {
 		Facts []draft `json:"facts"`
 	}
-	if json.Unmarshal([]byte(raw[i:j+1]), &whole) == nil {
+	if json.Unmarshal([]byte(raw[i:j+1]), &whole) == nil && len(whole.Facts) > 0 {
 		return whole.Facts
 	}
+	// (An empty result may be a reply with a repeated "facts" key, where the
+	// last, empty one wins — fall through and read the first array.)
 	// Salvage: stream the facts array and stop at the first bad element.
 	k := strings.Index(raw, `"facts"`)
 	if k < 0 {

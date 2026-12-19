@@ -85,6 +85,14 @@
         {#each learning.today ?? [] as t}
           <div class="line"><span>{t.topic}</span><span class="faint small">{t.facts_added} facts · {t.origin}</span></div>
         {:else}<p class="faint small">Nothing learned yet today.</p>{/each}
+        {#if learning.auto}
+          <span class="label">Auto-learning (news, tech, code, machines, war)</span>
+          <p class="small">{learning.auto.facts_today} / {learning.auto.target} facts today{learning.auto.paused ? ' · paused' : ''} · {learning.auto.articles_read_today} articles read · {learning.auto.failures_today} failures</p>
+          {#each Object.entries(learning.auto.quota ?? {}) as [c, q]}
+            <div class="line"><span>{c}</span><span class="faint small">{learning.auto.by_category?.[c] ?? 0} / {q}</span></div>
+          {/each}
+          {#if learning.auto.last_error}<p class="faint small">last error: {learning.auto.last_error}</p>{/if}
+        {:else}<p class="faint small">Auto-learning is off (FRIDAY_AUTOLEARN=on to enable).</p>{/if}
         <span class="label">Topics per day (14d)</span>
         <Spark values={(learning.per_day ?? []).map((r: any) => r.topics)} labels={(learning.per_day ?? []).map(wk)} color="var(--info)" />
       {/if}

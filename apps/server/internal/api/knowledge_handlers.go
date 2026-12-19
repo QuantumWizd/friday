@@ -26,6 +26,9 @@ type KnowledgeHandler struct {
 	log     *zap.Logger
 
 	// RunDaily runs the NASA/World learning job now (set from main).
+	// Auto is the automatic feed learner (nil when FRIDAY_AUTOLEARN is off).
+	Auto *learning.AutoLearner
+
 	RunDaily func(ctx context.Context, send bool) (*learning.Brief, error)
 }
 
@@ -35,11 +38,15 @@ func NewKnowledgeHandler(mem *memory.Memory, learner *learning.Learner, log *zap
 
 func (h *KnowledgeHandler) Routes(r chi.Router) {
 	r.Get("/", h.List)
+	r.Get("/auto", h.AutoStatus)
 	// Changes need the logged-in session (or localhost) plus X-Friday-Local.
 	r.Group(func(r chi.Router) {
 		r.Use(customMiddleware.LocalOrAuth)
 		r.Post("/learn", h.Learn)
 		r.Post("/daily", h.Daily)
+		r.Post("/auto/pause", h.autoCtl("pause"))
+		r.Post("/auto/resume", h.autoCtl("resume"))
+		r.Post("/auto/run", h.autoCtl("run"))
 		r.Post("/{id}/dispute", h.setStatus("disputed"))
 		r.Post("/{id}/restore", h.setStatus("active"))
 		r.Delete("/{id}", h.Delete)
@@ -140,4 +147,35 @@ func (h *KnowledgeHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.json(w, 200, map[string]string{"status": "deleted"})
+}
+
+// AutoStatus reports the automatic learner's progress today.
+func (h *KnowledgeHandler) AutoStatus(w http.ResponseWriter, r *http.Request) {
+	if h.Auto == nil {
+		h.json(w, 200, map[string]any{"enabled": false, "note": "set FRIDAY_AUTOLEARN=on to enable"})
+		return
+	}
+	h.json(w, 200, h.Auto.Status(r.Context()))
+}
+
+func (h *KnowledgeHandler) autoCtl(action string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h.Auto == nil {
+			h.json(w, 503, map[string]string{"error": "auto-learning is off (FRIDAY_AUTOLEARN)"})
+			return
+		}
+		switch action {
+		case "pause":
+			h.Auto.Pause()
+		case "resume":
+			h.Auto.Resume()
+		case "run":
+			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+			defer cancel()
+			if err := h.Auto.Tick(ctx, true); err != nil {
+				h.log.Warn("knowledge: auto run", zap.Error(err))
+			}
+		}
+		h.json(w, 200, h.Auto.Status(r.Context()))
+	}
 }
